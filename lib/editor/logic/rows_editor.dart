@@ -1,0 +1,396 @@
+import 'package:flutter/material.dart';
+
+import '../../core/component.dart';
+import '../../core/engine_loop.dart';
+import '../../core/entity.dart';
+import '../../core/event_bus.dart';
+import '../../logic/block_catalog.dart';
+import '../../logic/logic_files.dart';
+import '../../logic/logic_trace.dart';
+import '../../logic/rows_model.dart';
+import '../../subsystems/physics/character_controller2d.dart';
+import '../../subsystems/two_d/sprite_animator.dart';
+import '../theme/ember_theme.dart';
+import 'block_chip.dart';
+import 'block_tray.dart';
+
+/// Components a block may need, with a friendly name and how to add one.
+final Map<String, (String, EmberComponent Function())> requiredComponents = {
+  'SpriteAnimatorComponent': ('Sprite Animator', () => SpriteAnimatorComponent(clips: 'idle=0')),
+  'CharacterController2DComponent': ('Character Controller 2D', () => CharacterController2DComponent()),
+};
+
+/// A block being moved within or between rows.
+class _MoveBlock {
+  final String blockId;
+  const _MoveBlock(this.blockId);
+}
+
+/// "When ___ → Do ___" rows, edited by dragging blocks from the tray.
+class RowsEditor extends StatefulWidget {
+  final String logicFile;
+  final RowsDoc doc;
+  final ValueChanged<RowsDoc> onChanged;
+  final bool readOnly;
+
+  /// Problems by row or block id (from generation or compiling).
+  final Map<String, String> problems;
+
+  /// The object being edited (for "needs a component" offers).
+  final EmberEntity? target;
+
+  const RowsEditor({
+    super.key,
+    required this.logicFile,
+    required this.doc,
+    required this.onChanged,
+    required this.readOnly,
+    this.problems = const {},
+    this.target,
+  });
+
+  @override
+  State<RowsEditor> createState() => _RowsEditorState();
+}
+
+class _RowsEditorState extends State<RowsEditor> {
+  RowsDoc get doc => widget.doc;
+
+  /// Applies [edit] to a copy of the doc and reports it.
+  void _edit(void Function(RowsDoc d) edit) {
+    final d = doc.copy();
+    edit(d);
+    widget.onChanged(d);
+  }
+
+  EventRow _row(RowsDoc d, String id) => d.rows.firstWhere((r) => r.id == id);
+
+  bool _accepts(BlockDragData? data, BlockKind kind) {
+    if (widget.readOnly || data == null) return false;
+    return BlockCatalog.instance.byId(data.blockId)?.kind == kind;
+  }
+
+  void _offerComponents(String blockId) {
+    final target = widget.target;
+    final def = BlockCatalog.instance.byId(blockId);
+    if (target == null || def == null) return;
+    final have = {for (final c in target.components) c.runtimeType.toString()};
+    for (final need in def.requires.where((r) => !have.contains(r))) {
+      final info = requiredComponents[need];
+      final label = info?.$1 ?? need;
+      final playing = EmberEngine.instance.playState != PlayState.stopped;
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+        content: Text(playing ? 'Needs $label. Stop to change this.' : 'Needs $label. Add it?'),
+        action: info == null || playing
+            ? null
+            : SnackBarAction(label: 'Add it', onPressed: () => target.addComponent(info.$2())),
+      ));
+    }
+  }
+
+  void _addBlock(String rowId, String blockId, String where) {
+    _edit((d) {
+      final row = _row(d, rowId);
+      final use = BlockUse(id: d.newId('b'), blockId: blockId);
+      switch (where) {
+        case 'when':
+          row.event = use;
+        case 'if':
+          row.conditions.add(use);
+        case 'otherwise':
+          row.otherwise.add(use);
+        default:
+          row.actions.add(use);
+      }
+    });
+    _offerComponents(blockId);
+  }
+
+  /// Moves the block [blockId] in front of [beforeId] (or to the end of
+  /// [rowId]'s [where] list when [beforeId] is null).
+  void _moveBlock(String blockId, String rowId, String where, String? beforeId) {
+    if (blockId == beforeId) return;
+    _edit((d) {
+      BlockUse? moved;
+      for (final r in d.rows) {
+        for (final list in [r.conditions, r.actions, r.otherwise]) {
+          final i = list.indexWhere((b) => b.id == blockId);
+          if (i >= 0) moved = list.removeAt(i);
+        }
+      }
+      if (moved == null) return;
+      final row = _row(d, rowId);
+      final list = where == 'if' ? row.conditions : (where == 'otherwise' ? row.otherwise : row.actions);
+      final at = beforeId == null ? -1 : list.indexWhere((b) => b.id == beforeId);
+      list.insert(at < 0 ? list.length : at, moved);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final values = [for (final v in doc.values) v.name];
+    return ListenableBuilder(
+      listenable: LogicTrace.instance,
+      builder: (context, _) => ListView(
+        padding: const EdgeInsets.all(8),
+        children: [
+          for (var i = 0; i < doc.rows.length; i++) _rowCard(context, doc.rows[i], i, values),
+          _newRowTarget(),
+        ],
+      ),
+    );
+  }
+
+  Widget _newRowTarget() => DragTarget<BlockDragData>(
+        key: const Key('new-row'),
+        onWillAcceptWithDetails: (d) => _accepts(d.data, BlockKind.event),
+        onAcceptWithDetails: (d) => _edit((doc) => doc.rows.add(EventRow(id: doc.newId('r'), event: BlockUse(id: doc.newId('b'), blockId: d.data.blockId)))),
+        builder: (context, candidates, _) => Container(
+          height: 44,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(6),
+            border: Border.all(color: candidates.isNotEmpty ? EmberTheme.accentFlame : EmberTheme.borderMedium),
+          ),
+          child: const Text('+ New event row — drop a "When…" block here', style: TextStyle(fontSize: 12, color: EmberTheme.textMuted)),
+        ),
+      );
+
+  Widget _rowCard(BuildContext context, EventRow row, int index, List<String> values) {
+    final lit = LogicTrace.instance.isLit(LogicFiles.scriptOf(widget.logicFile), row.id);
+    final problem = widget.problems[row.id];
+    final card = Container(
+      key: Key(row.enabled ? 'row-${row.id}' : 'row-off-${row.id}'),
+      margin: const EdgeInsets.only(bottom: 8),
+      decoration: BoxDecoration(
+        color: EmberTheme.surfacePanel,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: problem != null ? EmberTheme.accentRed : (lit ? EmberTheme.accentAmber : EmberTheme.borderMedium),
+          width: lit ? 1.6 : 1,
+        ),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        _rowHeader(context, row, index),
+        IntrinsicHeight(
+          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Expanded(flex: 4, child: _whenColumn(row, values)),
+            const VerticalDivider(width: 1, color: EmberTheme.borderSubtle),
+            Expanded(flex: 6, child: _doColumn(row, values)),
+          ]),
+        ),
+      ]),
+    );
+    return Opacity(opacity: row.enabled ? 1 : 0.45, child: card);
+  }
+
+  Widget _rowHeader(BuildContext context, EventRow row, int index) => Padding(
+        padding: const EdgeInsets.fromLTRB(10, 4, 2, 0),
+        child: Row(children: [
+          Text('ROW ${index + 1}', style: EmberTheme.headerStyle.copyWith(fontSize: 10, letterSpacing: 1)),
+          if (row.comment.isNotEmpty) ...[
+            const SizedBox(width: 8),
+            Expanded(child: Text(row.comment, style: const TextStyle(fontSize: 11, color: EmberTheme.textMuted), overflow: TextOverflow.ellipsis)),
+          ] else
+            const Spacer(),
+          if (!widget.readOnly)
+            PopupMenuButton<String>(
+              key: Key('row-menu-${row.id}'),
+              iconSize: 16,
+              tooltip: 'Row options',
+              onSelected: (v) => _rowAction(context, row, index, v),
+              itemBuilder: (_) => [
+                if (index > 0) const PopupMenuItem(value: 'up', child: Text('Move up')),
+                if (index < doc.rows.length - 1) const PopupMenuItem(value: 'down', child: Text('Move down')),
+                PopupMenuItem(value: 'toggle', child: Text(row.enabled ? 'Turn off' : 'Turn on')),
+                const PopupMenuItem(value: 'comment', child: Text('Comment…')),
+                const PopupMenuItem(value: 'duplicate', child: Text('Duplicate')),
+                const PopupMenuItem(value: 'delete', child: Text('Delete row')),
+              ],
+            ),
+        ]),
+      );
+
+  Future<void> _rowAction(BuildContext context, EventRow row, int index, String action) async {
+    switch (action) {
+      case 'up':
+      case 'down':
+        _edit((d) {
+          final r = d.rows.removeAt(index);
+          d.rows.insert(action == 'up' ? index - 1 : index + 1, r);
+        });
+      case 'toggle':
+        _edit((d) => _row(d, row.id).enabled = !row.enabled);
+      case 'delete':
+        _edit((d) => d.rows.removeWhere((r) => r.id == row.id));
+      case 'duplicate':
+        _edit((d) {
+          BlockUse fresh(BlockUse b) => BlockUse(id: d.newId('b'), blockId: b.blockId, args: b.copyWith().args);
+          final copy = EventRow(
+            id: d.newId('r'),
+            event: fresh(row.event),
+            conditions: [for (final c in row.conditions) fresh(c)],
+            actions: [for (final a in row.actions) fresh(a)],
+            otherwise: [for (final o in row.otherwise) fresh(o)],
+            anyOf: row.anyOf,
+            enabled: row.enabled,
+            comment: row.comment,
+          );
+          d.rows.insert(index + 1, copy);
+        });
+      case 'comment':
+        final c = TextEditingController(text: row.comment);
+        final text = await showDialog<String>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Comment', style: TextStyle(fontSize: 14)),
+            content: TextField(controller: c, autofocus: true),
+            actions: [
+              TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Cancel')),
+              TextButton(onPressed: () => Navigator.of(ctx).pop(c.text), child: const Text('OK')),
+            ],
+          ),
+        );
+        c.dispose();
+        if (text != null) _edit((d) => _row(d, row.id).comment = text.trim());
+    }
+  }
+
+  Widget _label(String s) => Padding(
+        padding: const EdgeInsets.only(bottom: 4),
+        child: Text(s, style: const TextStyle(fontSize: 10, letterSpacing: 1, color: EmberTheme.textMuted)),
+      );
+
+  Widget _chip(EventRow row, BlockUse use, List<String> values, {VoidCallback? onRemove}) => BlockChip(
+        use: use,
+        logicFile: widget.logicFile,
+        readOnly: widget.readOnly,
+        problem: widget.problems[use.id],
+        logicValues: values,
+        onRemove: onRemove,
+        onChanged: (u) => _edit((d) {
+          final r = _row(d, row.id);
+          if (r.event.id == u.id) r.event = u;
+          for (final list in [r.conditions, r.actions, r.otherwise]) {
+            final i = list.indexWhere((b) => b.id == u.id);
+            if (i >= 0) list[i] = u;
+          }
+        }),
+      );
+
+  Widget _removable(EventRow row, BlockUse use, List<String> values, String where) {
+    final chip = _chip(row, use, values, onRemove: () => _edit((d) {
+      final r = _row(d, row.id);
+      for (final list in [r.conditions, r.actions, r.otherwise]) {
+        list.removeWhere((b) => b.id == use.id);
+      }
+    }));
+    if (widget.readOnly) return chip;
+    // Drag a placed block to reorder it; drop other blocks on it to insert before it.
+    return DragTarget<_MoveBlock>(
+      onWillAcceptWithDetails: (d) => d.data.blockId != use.id,
+      onAcceptWithDetails: (d) => _moveBlock(d.data.blockId, row.id, where, use.id),
+      builder: (context, candidates, _) => Container(
+        decoration: candidates.isEmpty
+            ? null
+            : const BoxDecoration(border: Border(top: BorderSide(color: EmberTheme.accentAmber, width: 2))),
+        child: LongPressDraggable<_MoveBlock>(
+          data: _MoveBlock(use.id),
+          feedback: Material(color: Colors.transparent, child: SizedBox(width: 260, child: Opacity(opacity: 0.9, child: chip))),
+          childWhenDragging: Opacity(opacity: 0.3, child: chip),
+          child: chip,
+        ),
+      ),
+    );
+  }
+
+  /// A column area that accepts tray blocks of [kind] and moved blocks.
+  Widget _area({required Key key, required EventRow row, required BlockKind kind, required String where, required Widget child}) {
+    return DragTarget<Object>(
+      key: key,
+      onWillAcceptWithDetails: (d) => switch (d.data) {
+        final BlockDragData b => _accepts(b, kind),
+        final _MoveBlock _ => !widget.readOnly && where != 'when',
+        _ => false,
+      },
+      onAcceptWithDetails: (d) => switch (d.data) {
+        final BlockDragData b => _addBlock(row.id, b.blockId, where),
+        final _MoveBlock m => _moveBlock(m.blockId, row.id, where, null),
+        _ => null,
+      },
+      builder: (context, candidates, _) => Container(
+        padding: const EdgeInsets.fromLTRB(10, 6, 10, 8),
+        color: candidates.isNotEmpty ? EmberTheme.surfaceHover : Colors.transparent,
+        child: child,
+      ),
+    );
+  }
+
+  Widget _hint(String s) => Container(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(borderRadius: BorderRadius.circular(6), border: Border.all(color: EmberTheme.borderSubtle)),
+        child: Text(s, style: const TextStyle(fontSize: 11, color: EmberTheme.textMuted)),
+      );
+
+  Widget _whenColumn(EventRow row, List<String> values) {
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      _area(
+        key: Key('when-${row.id}'),
+        row: row,
+        kind: BlockKind.event,
+        where: 'when',
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [_label('WHEN'), _chip(row, row.event, values)]),
+      ),
+      _area(
+        key: Key('if-${row.id}'),
+        row: row,
+        kind: BlockKind.condition,
+        where: 'if',
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (row.conditions.isNotEmpty)
+            Row(children: [
+              _label(row.conditions.length > 1 && row.anyOf ? 'IF ANY OF' : 'IF'),
+              const Spacer(),
+              if (row.conditions.length > 1 && !widget.readOnly)
+                TextButton(
+                  style: TextButton.styleFrom(padding: EdgeInsets.zero, minimumSize: const Size(40, 20)),
+                  onPressed: () => _edit((d) => _row(d, row.id).anyOf = !row.anyOf),
+                  child: Text(row.anyOf ? 'Any of' : 'All of', style: const TextStyle(fontSize: 10)),
+                ),
+            ]),
+          for (final c in row.conditions) _removable(row, c, values, 'if'),
+          if (!widget.readOnly) _hint('+ condition'),
+        ]),
+      ),
+    ]);
+  }
+
+  Widget _doColumn(EventRow row, List<String> values) {
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      _area(
+        key: Key('do-${row.id}'),
+        row: row,
+        kind: BlockKind.action,
+        where: 'do',
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          _label('DO'),
+          for (final a in row.actions) _removable(row, a, values, 'do'),
+          if (!widget.readOnly) _hint('+ action'),
+        ]),
+      ),
+      if (row.conditions.isNotEmpty)
+        _area(
+          key: Key('otherwise-${row.id}'),
+          row: row,
+          kind: BlockKind.action,
+          where: 'otherwise',
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            _label('OTHERWISE'),
+            for (final a in row.otherwise) _removable(row, a, values, 'otherwise'),
+            if (!widget.readOnly) _hint('+ action'),
+          ]),
+        ),
+    ]);
+  }
+}
