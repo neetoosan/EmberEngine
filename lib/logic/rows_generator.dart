@@ -211,9 +211,11 @@ String _label(BlockDef def, BlockUse use) => def.label.replaceAllMapped(RegExp(r
 
 typedef _Line = (String text, String? element);
 
-GeneratedScript generateRows(RowsDoc doc, {required String logicName, bool trace = false, BlockCatalog? catalog}) {
+/// [gameValues] are the game value names blocks may use (default: the
+/// project's, from [GameValues]).
+GeneratedScript generateRows(RowsDoc doc, {required String logicName, bool trace = false, BlockCatalog? catalog, Set<String>? gameValues}) {
   final cat = catalog ?? BlockCatalog.instance;
-  final gameValues = {for (final v in GameValues.instance.all) v.name};
+  gameValues ??= {for (final v in GameValues.instance.all) v.name};
   final logicValues = {for (final v in doc.values) v.name};
   final problems = <GenerationProblem>[];
   final state = <String>[];

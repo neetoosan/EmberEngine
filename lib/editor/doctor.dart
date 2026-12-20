@@ -5,11 +5,18 @@ import '../core/assets.dart';
 import '../core/crash_reporter.dart';
 import '../core/game_script.dart';
 import '../core/version.dart';
+import '../logic/block_catalog.dart';
+import '../logic/logic_files.dart';
+import '../logic/rows_generator.dart';
+import '../logic/rows_model.dart';
+import '../scripting/game_values.dart';
 import '../scripting/script_library.dart';
+import '../subsystems/two_d/sprite_animator.dart';
 import '../subsystems/story/story_script.dart';
 import 'hub/game_exporter.dart';
 import 'hub/game_icons.dart';
 import 'hub/project_manifest.dart';
+import 'logic/rows_editor.dart' show requiredComponents;
 
 /// Result of one Doctor check.
 enum HealthStatus {
@@ -116,6 +123,7 @@ class ProjectDoctor {
       ?_stories(input, onOpenScript),
       ?_runtimeErrors(onOpenScript),
       _scriptReferences(input),
+      ...await _logic(input, assetExists ?? _defaultAssetExists(input.projectPath)),
       _sceneLinks(input),
       await _assets(input, assetExists ?? _defaultAssetExists(input.projectPath)),
       _saved(input, onSave),
@@ -481,6 +489,156 @@ class ProjectDoctor {
       details: 'macOS, Linux and iOS games cannot be exported yet.',
     ));
     return items;
+  }
+
+  /// Logic files: they open, every block can become code and finds what it
+  /// names (game values, tags, sounds, clips, spawn templates), the objects
+  /// using them have the components blocks need, and the generated script is
+  /// current. Nothing is reported for a project without logic.
+  static Future<List<DiagnosticReportItem>> _logic(DoctorInput input, Future<bool> Function(String path) exists) async {
+    final files = input.scripts.keys.where(LogicFiles.isLogicFile).toList()..sort();
+    if (files.isEmpty) return const [];
+    final gameValues = {for (final v in GameValues.parse(input.scripts[GameValues.fileName])) v.name};
+    final objects = _entities(input);
+    final tags = {for (final o in objects) ...o.tags};
+    final names = {for (final o in objects) o.name};
+
+    final unreadable = <String>[];
+    final problems = <String>[];
+    var onlyWarnings = true;
+    final components = <String>[];
+    final stale = <String>[];
+
+    for (final file in files) {
+      final r = RowsDoc.parse(input.scripts[file]!);
+      if (r is RowsUnreadable) {
+        unreadable.add('$file: ${r.reason}');
+        continue;
+      }
+      final doc = (r as RowsLoaded).doc;
+      final rowOf = <String, int>{};
+      for (var i = 0; i < doc.rows.length; i++) {
+        final row = doc.rows[i];
+        rowOf[row.id] = i + 1;
+        for (final b in row.blocks) {
+          rowOf[b.id] = i + 1;
+        }
+      }
+      String where(String id) => rowOf[id] == null ? file : '$file row ${rowOf[id]}';
+      void fail(String id, String message, {bool warning = false}) {
+        problems.add('${where(id)}: $message');
+        if (!warning) onlyWarnings = false;
+      }
+
+      final clean = generateRows(doc, logicName: LogicFiles.displayName(file), gameValues: gameValues);
+      for (final pr in clean.problems) {
+        fail(pr.elementId, pr.message);
+      }
+      final current = input.scripts[LogicFiles.scriptOf(file)];
+      if (current == null) {
+        stale.add('$file: its script ${LogicFiles.scriptOf(file)} is missing');
+      } else if (current != clean.source) {
+        stale.add('$file: its script ${LogicFiles.scriptOf(file)} does not match the rows');
+      }
+
+      final users = objects.where((o) => o.components.any((c) => c.$1 == 'Script Component' && c.$2['scriptName'] == LogicFiles.scriptOf(file))).toList();
+      for (final row in doc.rows.where((r) => r.enabled)) {
+        for (final use in row.blocks) {
+          final def = BlockCatalog.instance.byId(use.blockId);
+          if (def == null) continue;
+          for (final need in def.requires) {
+            final label = requiredComponents[need]?.$1 ?? need;
+            for (final o in users.where((o) => !o.components.any((c) => c.$1 == label))) {
+              components.add('${where(use.id)}: "${_labelOf(def)}" needs $label on ${o.name} (${o.scene})');
+            }
+          }
+          for (final slot in def.slots) {
+            final v = use.args[slot.name] ?? slot.defaultValue;
+            switch (slot.type) {
+              case SlotType.tag:
+                if (v is String && v.isNotEmpty && !tags.contains(v)) fail(use.id, 'no object has the tag "$v"', warning: true);
+              case SlotType.entityFilter:
+                if (v is Map && v['kind'] == 'tag' && !tags.contains('${v['value']}')) fail(use.id, 'no object has the tag "${v['value']}"', warning: true);
+                if (v is Map && v['kind'] == 'name' && !names.contains('${v['value']}')) fail(use.id, 'no object is called "${v['value']}"', warning: true);
+              case SlotType.sound:
+                // Names without a dot are sounds Ember makes itself.
+                if (v is String && v.contains('.') && !await exists(v)) fail(use.id, 'the sound "$v" is not in the assets');
+              case SlotType.spawnTemplate:
+                if (v is String && !names.contains(v)) fail(use.id, 'there is no object called "$v" to spawn copies of');
+              case SlotType.animationClip:
+                for (final o in users) {
+                  final animator = o.components.where((c) => c.$1 == 'Sprite Animator').firstOrNull;
+                  if (animator == null) continue;
+                  final clips = SpriteAnimatorComponent.parseClips(animator.$2['clips'] as String? ?? '').map((c) => c.name);
+                  if (!clips.contains(v)) fail(use.id, '${o.name} has no animation clip "$v" (${o.scene})');
+                }
+              default:
+                break;
+            }
+          }
+        }
+      }
+    }
+
+    return [
+      DiagnosticReportItem(
+        title: 'Logic files',
+        category: 'Logic',
+        status: unreadable.isEmpty ? HealthStatus.passed : HealthStatus.failed,
+        details: unreadable.isEmpty ? 'All ${files.length} logic file${files.length == 1 ? '' : 's'} open.' : _list(unreadable),
+        recommendation: unreadable.isEmpty ? null : 'These logics do not run. Restore them from the .recovery folder or a backup, or update Ember.',
+      ),
+      DiagnosticReportItem(
+        title: 'Logic blocks',
+        category: 'Logic',
+        status: problems.isEmpty ? HealthStatus.passed : (onlyWarnings ? HealthStatus.warning : HealthStatus.failed),
+        details: problems.isEmpty ? 'Every block finds what it uses.' : _list(problems),
+        recommendation: problems.isEmpty ? null : 'Open the logic in the Logic tab and fix the blocks marked in red.',
+      ),
+      DiagnosticReportItem(
+        title: 'Logic components',
+        category: 'Logic',
+        status: components.isEmpty ? HealthStatus.passed : HealthStatus.failed,
+        details: components.isEmpty ? 'Objects using logic have the components their blocks need.' : _list(components),
+        recommendation: components.isEmpty ? null : 'Add the component to the object (Inspector → Add Component).',
+      ),
+      DiagnosticReportItem(
+        title: 'Logic scripts up to date',
+        category: 'Logic',
+        status: stale.isEmpty ? HealthStatus.passed : HealthStatus.warning,
+        details: stale.isEmpty ? 'Every logic\'s script matches its rows.' : _list(stale),
+        recommendation: stale.isEmpty ? null : 'Reopen the project: Ember makes the scripts again from the rows.',
+      ),
+    ];
+  }
+
+  static String _labelOf(BlockDef def) => def.label.replaceAll(RegExp(r'\s*\{\w+\}'), '').trim();
+
+  /// Every entity in every scene: where it is, its name, tags and components.
+  static List<({String scene, String name, Set<String> tags, List<(String, Map<String, dynamic>)> components})> _entities(DoctorInput input) {
+    final out = <({String scene, String name, Set<String> tags, List<(String, Map<String, dynamic>)> components})>[];
+    void walk(String scene, Object? raw) {
+      if (raw is! Map) return;
+      out.add((
+        scene: scene,
+        name: raw['name'] as String? ?? 'Entity',
+        tags: {for (final t in (raw['tags'] as List?) ?? const []) '$t'},
+        components: [
+          for (final c in (raw['components'] as List?) ?? const [])
+            if (c is Map) (c['type'] as String? ?? '', (c['data'] as Map?)?.cast<String, dynamic>() ?? const <String, dynamic>{}),
+        ],
+      ));
+      for (final child in (raw['children'] as List?) ?? const []) {
+        walk(scene, child);
+      }
+    }
+
+    for (final e in input.scenes.entries) {
+      for (final raw in (e.value['entities'] as List?) ?? const []) {
+        walk(e.key, raw);
+      }
+    }
+    return out;
   }
 
   // ---------------------------------------------------------------------------

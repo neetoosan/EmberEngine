@@ -3,7 +3,6 @@ import 'package:vector_math/vector_math_64.dart';
 import 'package:ember_engine/core/engine_loop.dart';
 import 'package:ember_engine/core/entity.dart';
 import 'package:ember_engine/core/event_bus.dart';
-import 'package:ember_engine/core/game_script.dart';
 import 'package:ember_engine/core/scene.dart';
 import 'package:ember_engine/core/transform2d.dart';
 import 'package:ember_engine/scripting/game_values.dart';

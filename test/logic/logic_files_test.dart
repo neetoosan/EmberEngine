@@ -92,6 +92,15 @@ void main() {
     expect(scripts.source('Coin.rows.ember'), contains('logicRan'));
   });
 
+  test('syncAll repairs a stale clean script', () {
+    final file = LogicFiles.create(p, 'Coin');
+    LogicFiles.save(p, file, counter(3));
+    final fresh = p.scripts['Coin.rows.ember'];
+    p.scripts['Coin.rows.ember'] = 'void onStart() {}';
+    LogicFiles.syncAll(p);
+    expect(p.scripts['Coin.rows.ember'], fresh);
+  });
+
   test('ensureGameObject creates once, then reuses', () {
     final a = LogicFiles.ensureGameObject(scene), b = LogicFiles.ensureGameObject(scene);
     expect(identical(a, b), isTrue);

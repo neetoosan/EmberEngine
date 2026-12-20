@@ -75,18 +75,21 @@ class GameValues extends ChangeNotifier {
     return null;
   }
 
-  /// Reads `game.values`. Missing or damaged text means no values.
-  void load(String? json) {
-    var values = <GameValue>[];
-    if (json != null && json.trim().isNotEmpty) {
-      try {
-        final list = jsonDecode(json);
-        if (list is List) values = [for (final e in list) GameValue.fromJson(e as Map)];
-      } catch (_) {
-        values = [];
-      }
+  /// The values in a `game.values` text. Missing or damaged text means none.
+  static List<GameValue> parse(String? json) {
+    if (json == null || json.trim().isEmpty) return const [];
+    try {
+      final list = jsonDecode(json);
+      if (list is List) return [for (final e in list) GameValue.fromJson(e as Map)];
+    } catch (_) {
+      // damaged: no values
     }
-    _values = List.unmodifiable(values);
+    return const [];
+  }
+
+  /// Reads `game.values` (see [parse]).
+  void load(String? json) {
+    _values = List.unmodifiable(parse(json));
     notifyListeners();
   }
 

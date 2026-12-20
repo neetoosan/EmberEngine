@@ -10,6 +10,10 @@ import 'package:ember_engine/editor/hub/project_manifest.dart';
 import 'package:ember_engine/editor/hub/template_manifest.dart';
 import 'package:ember_engine/editor/panels/doctor_panel.dart';
 import 'package:ember_engine/editor/project_session.dart';
+import 'package:ember_engine/logic/logic_files.dart';
+import 'package:ember_engine/logic/rows_model.dart';
+import 'package:ember_engine/scripting/game_values.dart';
+import 'package:ember_engine/subsystems/two_d/sprite_animator.dart';
 import 'package:ember_engine/scripting/script_library.dart';
 import 'package:ember_engine/subsystems/two_d/door.dart';
 import 'package:ember_engine/subsystems/two_d/flame_components.dart';
@@ -29,6 +33,7 @@ void main() {
   setUp(() {
     registerAllSubsystems();
     EmberScripts.instance.loadAll(const {});
+    GameValues.instance.set([]);
   });
 
   test('a fresh template project passes every check', () async {
@@ -133,5 +138,104 @@ void main() {
     await tester.tap(find.text('Close'));
     await tester.pumpAndSettle();
     expect(find.byType(EmberDoctorDialog), findsNothing);
+  });
+
+  group('logic checks', () {
+    late EmberProject p;
+    late EmberScene scene;
+    late EmberEntity coin;
+
+    /// A project whose "Coin" object uses Coin.rows with one row: When [event] → Do [action].
+    void logic(BlockUse event, List<BlockUse> actions) {
+      scene = EmberScene(name: 'Main');
+      p = EmberProject(id: 'p', name: 'Logic', defaultSceneName: 'Main')..scenes['Main'] = scene;
+      final d = RowsDoc();
+      d.rows.add(EventRow(id: d.newId('r'), event: event, actions: actions));
+      final file = LogicFiles.create(p, 'Coin');
+      LogicFiles.save(p, file, d);
+      coin = EmberEntity(name: 'Coin')..addComponent(Transform2DComponent(position: Vector2.zero()));
+      LogicFiles.attach(coin, file);
+      scene.addEntity(coin);
+    }
+
+    BlockUse b(String id, String blockId, [Map<String, Object?> args = const {}]) => BlockUse(id: id, blockId: blockId, args: args);
+
+    test('a clean logic passes every logic check', () async {
+      logic(b('e1', 'event.start'), [b('a1', 'act.sound', {'sound': 'coin', 'volume': 1})]);
+      final items = await check(p);
+      for (final i in items.where((i) => i.category == 'Logic')) {
+        expect(i.status, HealthStatus.passed, reason: '${i.title}: ${i.details}');
+      }
+      expect(items.where((i) => i.category == 'Logic'), isNotEmpty);
+    });
+
+    test('a damaged .rows file is reported by name', () async {
+      logic(b('e1', 'event.start'), []);
+      p.scripts['Coin.rows'] = '{broken';
+      final i = item(await check(p), 'Logic files');
+      expect(i.status, HealthStatus.failed);
+      expect(i.details, contains('Coin.rows'));
+    });
+
+    test('a missing game value names the logic and the row', () async {
+      logic(b('e1', 'event.start'), [b('a1', 'act.add', {'amount': 1, 'target': {'game': 'score'}})]);
+      final i = item(await check(p), 'Logic blocks');
+      expect(i.status, HealthStatus.failed);
+      expect(i.details, allOf(contains('Coin.rows row 1'), contains('score')));
+    });
+
+    test('a missing game value is fine once game.values declares it', () async {
+      logic(b('e1', 'event.start'), [b('a1', 'act.add', {'amount': 1, 'target': {'game': 'score'}})]);
+      p.scripts[GameValues.fileName] = '[{"name":"score","type":"number","initial":0}]';
+      LogicFiles.save(p, 'Coin.rows', (RowsDoc.parse(p.scripts['Coin.rows']!) as RowsLoaded).doc);
+      expect(item(await check(p), 'Logic blocks').status, HealthStatus.passed);
+    });
+
+    test('a tag no object has is reported', () async {
+      logic(b('e1', 'event.touched', {'who': {'kind': 'tag', 'value': 'enemy'}}), []);
+      final i = item(await check(p), 'Logic blocks');
+      expect(i.status, isNot(HealthStatus.passed));
+      expect(i.details, allOf(contains('Coin.rows row 1'), contains('enemy')));
+    });
+
+    test('a sound file that is not in the assets is reported', () async {
+      logic(b('e1', 'event.start'), [b('a1', 'act.sound', {'sound': 'assets/audio/zap.wav', 'volume': 1})]);
+      final i = item(await check(p), 'Logic blocks');
+      expect(i.status, HealthStatus.failed);
+      expect(i.details, allOf(contains('Coin.rows row 1'), contains('assets/audio/zap.wav')));
+    });
+
+    test('an animation clip the object does not have is reported', () async {
+      logic(b('e1', 'event.start'), [b('a1', 'act.anim', {'clip': 'run'})]);
+      coin.addComponent(SpriteAnimatorComponent(clips: 'idle=0'));
+      final i = item(await check(p), 'Logic blocks');
+      expect(i.status, HealthStatus.failed);
+      expect(i.details, allOf(contains('Coin.rows row 1'), contains('run'), contains('Coin')));
+    });
+
+    test('a spawn template that is not in any scene is reported', () async {
+      logic(b('e1', 'event.start'), [b('a1', 'act.spawn', {'template': 'Bullet', 'x': 0, 'y': 0})]);
+      final i = item(await check(p), 'Logic blocks');
+      expect(i.status, HealthStatus.failed);
+      expect(i.details, allOf(contains('Coin.rows row 1'), contains('Bullet')));
+    });
+
+    test('a block needing a component the object lacks is reported', () async {
+      logic(b('e1', 'event.start'), [b('a1', 'act.anim', {'clip': 'idle'})]);
+      final i = item(await check(p), 'Logic components');
+      expect(i.status, HealthStatus.failed);
+      expect(i.details, allOf(contains('Coin.rows row 1'), contains('Sprite Animator'), contains('Coin')));
+    });
+
+    test('a missing or stale generated script is reported', () async {
+      logic(b('e1', 'event.start'), [b('a1', 'act.sound', {'sound': 'coin', 'volume': 1})]);
+      p.scripts['Coin.rows.ember'] = 'void onStart() {}';
+      var i = item(await check(p), 'Logic scripts up to date');
+      expect(i.status, isNot(HealthStatus.passed));
+      expect(i.details, contains('Coin.rows'));
+      p.scripts.remove('Coin.rows.ember');
+      i = item(await check(p), 'Logic scripts up to date');
+      expect(i.details, contains('Coin.rows'));
+    });
   });
 }

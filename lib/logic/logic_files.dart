@@ -69,14 +69,15 @@ class LogicFiles {
     return problems;
   }
 
-  /// Regenerates every logic in [p] and loads the traced copies (call after
+  /// Regenerates every logic in [p] (a missing or out-of-date clean script
+  /// is written again) and loads the traced copies (call after
   /// `EmberScripts.loadAll(p.scripts)` in the editor).
   static void syncAll(EmberProject p) {
     for (final file in all(p)) {
       final r = RowsDoc.parse(p.scripts[file]!);
       if (r is! RowsLoaded) continue;
       final name = displayName(file);
-      p.scripts[scriptOf(file)] ??= generateRows(r.doc, logicName: name).source;
+      p.scripts[scriptOf(file)] = generateRows(r.doc, logicName: name).source;
       EmberScripts.instance.update(scriptOf(file), generateRows(r.doc, logicName: name, trace: true).source);
     }
   }
