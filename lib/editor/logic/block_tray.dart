@@ -1,0 +1,121 @@
+import 'package:flutter/material.dart';
+
+import '../../core/entity.dart';
+import '../../logic/block_catalog.dart';
+import '../theme/ember_theme.dart';
+import 'block_chip.dart';
+
+/// What a block dragged from the tray carries.
+class BlockDragData {
+  final String blockId;
+  const BlockDragData(this.blockId);
+}
+
+/// The tray label: slots shown as `[name]`.
+String trayLabel(BlockDef def) => def.label.replaceAllMapped(RegExp(r'\{(\w+)\}'), (m) => '[${m[1]}]');
+
+/// Searchable, categorised blocks to drag into rows.
+class BlockTray extends StatefulWidget {
+  /// The object whose logic is being edited (null: show everything).
+  final EmberEntity? target;
+  const BlockTray({super.key, required this.target});
+
+  @override
+  State<BlockTray> createState() => _BlockTrayState();
+}
+
+class _BlockTrayState extends State<BlockTray> {
+  String _query = '';
+
+  bool _matches(BlockDef b) {
+    if (_query.isEmpty) return true;
+    final q = _query.toLowerCase();
+    return b.label.toLowerCase().contains(q) || b.id.toLowerCase().contains(q) || b.category.toLowerCase().contains(q);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final target = widget.target;
+    final available = target == null
+        ? [...BlockCatalog.instance.friendly, ...BlockCatalog.instance.auto]
+        : BlockCatalog.instance.forObject(target);
+    final not2D = target != null && !BlockCatalog.is2D(target);
+    final friendly = available.where((b) => !b.auto && b.kind != BlockKind.flow && _matches(b)).toList();
+    final auto = available.where((b) => b.auto && _matches(b)).toList();
+
+    final byCategory = <String, List<BlockDef>>{};
+    for (final b in friendly) {
+      byCategory.putIfAbsent(b.category, () => []).add(b);
+    }
+
+    return Material(
+      color: EmberTheme.surfacePanel,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(
+          padding: const EdgeInsets.all(8),
+          child: TextField(
+            style: const TextStyle(fontSize: 12),
+            decoration: const InputDecoration(
+              isDense: true,
+              prefixIcon: Icon(Icons.search, size: 16),
+              hintText: 'Find a block',
+              border: OutlineInputBorder(),
+            ),
+            onChanged: (v) => setState(() => _query = v.trim()),
+          ),
+        ),
+        Expanded(
+          child: ListView(padding: const EdgeInsets.symmetric(horizontal: 8), children: [
+            for (final e in byCategory.entries) ...[
+              Padding(
+                padding: const EdgeInsets.only(top: 8, bottom: 4),
+                child: Text(e.key.toUpperCase(), style: EmberTheme.headerStyle.copyWith(fontSize: 10, letterSpacing: 1)),
+              ),
+              for (final b in e.value) _tile(b, disabled: not2D && b.twoDOnly),
+            ],
+            if (auto.isNotEmpty)
+              ExpansionTile(
+                initiallyExpanded: _query.isNotEmpty,
+                tilePadding: EdgeInsets.zero,
+                title: Text('ALL OF EMBER SCRIPT', style: EmberTheme.headerStyle.copyWith(fontSize: 10, letterSpacing: 1)),
+                children: [for (final b in auto) _tile(b, disabled: false)],
+              ),
+          ]),
+        ),
+      ]),
+    );
+  }
+
+  Widget _tile(BlockDef b, {required bool disabled}) {
+    final tile = Container(
+      key: ValueKey('tray-${b.id}'),
+      margin: const EdgeInsets.only(bottom: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      decoration: BoxDecoration(
+        color: EmberTheme.surfaceCard,
+        borderRadius: BorderRadius.circular(6),
+        border: Border(left: BorderSide(color: disabled ? EmberTheme.textMuted : blockColor(b.kind), width: 3)),
+      ),
+      child: Row(children: [
+        Text(b.icon, style: TextStyle(fontSize: 12, color: disabled ? EmberTheme.textMuted : blockColor(b.kind))),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(trayLabel(b),
+              style: TextStyle(fontSize: 12, color: disabled ? EmberTheme.textMuted : EmberTheme.textPrimary), overflow: TextOverflow.ellipsis),
+        ),
+        if (disabled) const Text('2D only', style: TextStyle(fontSize: 10, color: EmberTheme.textMuted)),
+      ]),
+    );
+    if (disabled) return Tooltip(message: 'Touch blocks work on 2D objects for now', child: tile);
+    return Draggable<BlockDragData>(
+      data: BlockDragData(b.id),
+      dragAnchorStrategy: pointerDragAnchorStrategy,
+      feedback: Material(
+        color: Colors.transparent,
+        child: Opacity(opacity: 0.9, child: SizedBox(width: 240, child: tile)),
+      ),
+      childWhenDragging: Opacity(opacity: 0.4, child: tile),
+      child: MouseRegion(cursor: SystemMouseCursors.grab, child: tile),
+    );
+  }
+}
