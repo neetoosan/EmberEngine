@@ -1,0 +1,411 @@
+/// Turns a `.rows` logic into Ember Script.
+///
+/// Pure and deterministic: the same rows always give byte-identical code. It
+/// never throws: blocks it can't turn into code are reported as
+/// [GenerationProblem]s and left out (a broken condition becomes `false`, so
+/// its row doesn't run by accident).
+library;
+
+import 'dart:convert';
+
+import '../scripting/game_values.dart';
+import '../scripting/script_library.dart';
+import 'block_catalog.dart';
+import 'rows_model.dart';
+
+class GenerationProblem {
+  final String elementId;
+  final String message;
+  const GenerationProblem(this.elementId, this.message);
+
+  @override
+  String toString() => '$elementId: $message';
+}
+
+class GeneratedScript {
+  final String source;
+
+  /// 1-based line number → the row or block id it came from.
+  final Map<int, String> lineToElement;
+  final List<GenerationProblem> problems;
+  const GeneratedScript(this.source, this.lineToElement, this.problems);
+}
+
+/// A slot value that can't be turned into code.
+class SlotRenderError implements Exception {
+  final String message;
+  const SlotRenderError(this.message);
+  @override
+  String toString() => message;
+}
+
+/// Callbacks in the order they appear in generated scripts.
+const _callbackOrder = [
+  'onStart()',
+  'onUpdate(dt)',
+  'onTriggerEnter(other)',
+  'onDamaged(amount, source)',
+  'onDeath(killer)',
+  'onUIAction(action)',
+];
+
+/// An Ember Script string literal for [text].
+String emberString(String text) {
+  final b = StringBuffer('"');
+  for (final r in text.runes) {
+    final c = String.fromCharCode(r);
+    b.write(switch (c) {
+      '\\' => r'\\',
+      '"' => r'\"',
+      r'$' => r'\$',
+      '\n' => r'\n',
+      '\r' => r'\r',
+      '\t' => r'\t',
+      _ => c,
+    });
+  }
+  b.write('"');
+  return b.toString();
+}
+
+String _literal(Object v) => switch (v) {
+      final String s => emberString(s),
+      final bool b => '$b',
+      final num n => '$n',
+      _ => emberString('$v'),
+    };
+
+/// The code for one slot value. Throws [SlotRenderError] when it can't be
+/// written: a missing game/logic value (when [gameValues]/[logicValues] are
+/// given), a broken formula, `other` where there is no other object.
+String renderSlot(
+  SlotDef slot,
+  Object? value, {
+  Set<String>? gameValues,
+  Set<String>? logicValues,
+  bool hasOther = true,
+  BlockCatalog? catalog,
+}) {
+  final v = value ?? slot.defaultValue;
+  String game(String name) {
+    if (gameValues != null && !gameValues.contains(name)) throw SlotRenderError('There is no game value called "$name".');
+    return 'Game.data[${emberString(name)}]';
+  }
+
+  String logic(String name) {
+    if (logicValues != null && !logicValues.contains(name)) throw SlotRenderError('This logic has no value called "$name".');
+    return name;
+  }
+
+  String ref(Object? r) {
+    if (r is Map && r['game'] is String) return game(r['game'] as String);
+    if (r is Map && r['logic'] is String) return logic(r['logic'] as String);
+    throw SlotRenderError('Pick a value for "${slot.name}".');
+  }
+
+  switch (slot.type) {
+    case SlotType.number:
+      if (v is num) return '$v';
+      final n = num.tryParse('$v');
+      if (n == null) throw SlotRenderError('"${slot.name}" should be a number.');
+      return '$n';
+    case SlotType.flag:
+      return '${v == true}';
+    case SlotType.text:
+    case SlotType.color:
+    case SlotType.key:
+    case SlotType.action:
+    case SlotType.sound:
+    case SlotType.animationClip:
+    case SlotType.tag:
+    case SlotType.entityName:
+    case SlotType.spawnTemplate:
+      return emberString('${v ?? ''}');
+    case SlotType.gameValue:
+      return game('$v');
+    case SlotType.logicValue:
+      return logic('$v');
+    case SlotType.valueRef:
+      return ref(v);
+    case SlotType.who:
+      if (v == 'other') {
+        if (!hasOther) throw const SlotRenderError('"other" only exists in rows that start with "When touched by".');
+        return 'other';
+      }
+      return 'self';
+    case SlotType.choice:
+      if (!slot.choices.contains(v)) throw SlotRenderError('"${slot.name}" should be one of ${slot.choices.join(', ')}.');
+      return '$v';
+    case SlotType.entityFilter:
+      if (!hasOther) throw const SlotRenderError('"Touched by" only works in touch rows.');
+      final kind = v is Map ? v['kind'] : null, what = v is Map ? '${v['value'] ?? ''}' : '';
+      return switch (kind) {
+        'any' => 'true',
+        'name' => 'other.name == ${emberString(what)}',
+        _ => 'other.hasTag(${emberString(what)})',
+      };
+    case SlotType.code:
+      final code = '${v ?? ''}';
+      if (EmberScripts.check('code', 'void _f(dt, other) {\n$code\n}') != null) {
+        throw const SlotRenderError('This custom code has a mistake.');
+      }
+      return code;
+    case SlotType.expression:
+      switch (v) {
+        case final num n:
+          return '$n';
+        case final bool b:
+          return '$b';
+        case final String formula:
+          return _formula(formula);
+        case final Map m when m.containsKey('text'):
+          return emberString('${m['text']}');
+        case final Map m when m.containsKey('game') || m.containsKey('logic'):
+          return ref(m);
+        case final Map m when m['formula'] is String:
+          return _formula(m['formula'] as String);
+        case final Map m when m['block'] is Map:
+          final use = BlockUse.fromJson(m['block']);
+          final def = (catalog ?? BlockCatalog.instance).byId(use.blockId);
+          if (def == null || def.kind != BlockKind.value) throw SlotRenderError('Unknown value block "${use.blockId}".');
+          return _fill(def, use, (s, x) => renderSlot(s, x, gameValues: gameValues, logicValues: logicValues, hasOther: hasOther, catalog: catalog));
+        default:
+          throw SlotRenderError('"${slot.name}" needs a value.');
+      }
+  }
+}
+
+String _formula(String f) {
+  if (f.trim().isEmpty || EmberScripts.check('formula', 'var _f = ($f);') != null) {
+    throw SlotRenderError('The formula "$f" has a mistake.');
+  }
+  return f.trim();
+}
+
+String _fill(BlockDef def, BlockUse use, String Function(SlotDef, Object?) render) =>
+    def.code.replaceAllMapped(RegExp(r'\{(\w+)\}'), (m) {
+      final slot = def.slot(m[1]!);
+      if (slot == null) return m[0]!;
+      return render(slot, use.args[slot.name]);
+    });
+
+/// A short, readable form of a slot value for row comments.
+String _display(SlotDef slot, Object? value) {
+  final v = value ?? slot.defaultValue;
+  return switch (v) {
+    final Map m when m['game'] != null => '${m['game']}',
+    final Map m when m['logic'] != null => '${m['logic']}',
+    final Map m when m['text'] != null => '"${m['text']}"',
+    final Map m when m['formula'] != null => '${m['formula']}',
+    final Map m when m['kind'] == 'any' => 'anything',
+    final Map m when m['kind'] != null => '${m['kind']} ${m['value']}',
+    final Map m when m['block'] is Map => '${(m['block'] as Map)['block']}',
+    _ => '$v'.replaceAll('\n', ' '),
+  };
+}
+
+String _label(BlockDef def, BlockUse use) => def.label.replaceAllMapped(RegExp(r'\{(\w+)\}'), (m) {
+      final slot = def.slot(m[1]!);
+      return slot == null ? m[0]! : _display(slot, use.args[slot.name]);
+    });
+
+typedef _Line = (String text, String? element);
+
+GeneratedScript generateRows(RowsDoc doc, {required String logicName, bool trace = false, BlockCatalog? catalog}) {
+  final cat = catalog ?? BlockCatalog.instance;
+  final gameValues = {for (final v in GameValues.instance.all) v.name};
+  final logicValues = {for (final v in doc.values) v.name};
+  final problems = <GenerationProblem>[];
+  final state = <String>[];
+  final groups = <String, List<_Line>>{};
+
+  String render(BlockDef def, BlockUse use, {required bool hasOther}) => _fill(
+      def,
+      use,
+      (s, v) => renderSlot(s, v, gameValues: gameValues, logicValues: logicValues, hasOther: hasOther, catalog: cat));
+
+  for (var index = 0; index < doc.rows.length; index++) {
+    final row = doc.rows[index];
+    if (!row.enabled) continue;
+    final event = cat.byId(row.event.blockId);
+    if (event == null || event.kind != BlockKind.event) {
+      problems.add(GenerationProblem(row.event.id, 'Unknown event "${row.event.blockId}".'));
+      continue;
+    }
+    final callback = event.callback!;
+    final hasOther = callback.contains('other');
+    final frame = event.isFrameEvent;
+
+    String guard;
+    try {
+      guard = render(event, row.event, hasOther: hasOther);
+    } on SlotRenderError catch (e) {
+      problems.add(GenerationProblem(row.event.id, e.message));
+      continue;
+    }
+
+    final conditions = <String>[];
+    for (final c in row.conditions) {
+      final def = cat.byId(c.blockId);
+      if (def == null || def.kind != BlockKind.condition) {
+        problems.add(GenerationProblem(c.id, 'Unknown condition "${c.blockId}".'));
+        conditions.add('false');
+        continue;
+      }
+      try {
+        conditions.add(render(def, c, hasOther: hasOther));
+      } on SlotRenderError catch (e) {
+        problems.add(GenerationProblem(c.id, e.message));
+        conditions.add('false');
+      }
+    }
+
+    final lines = groups.putIfAbsent(callback, () => []);
+    if (lines.isNotEmpty) lines.add(('', null));
+    lines.add(('// Row ${index + 1}: ${_label(event, row.event)}', row.id));
+
+    void actions(List<BlockUse> list, int indent, {String? traceRow}) {
+      final pad = '  ' * indent;
+      if (trace && traceRow != null) lines.add(('${pad}logicRan(${emberString(traceRow)});', traceRow));
+      for (var i = 0; i < list.length; i++) {
+        final a = list[i];
+        final def = cat.byId(a.blockId);
+        if (def == null || def.kind != BlockKind.action) {
+          problems.add(GenerationProblem(a.id, 'Unknown action "${a.blockId}".'));
+          continue;
+        }
+        if (def.needsDt && !frame) {
+          problems.add(GenerationProblem(a.id, 'This block only works in rows that run every frame (Every frame, a key or a click).'));
+          continue;
+        }
+        if (def.id == 'act.wait') {
+          String seconds, mode;
+          try {
+            seconds = renderSlot(def.slot('seconds')!, a.args['seconds']);
+            mode = renderSlot(def.slot('mode')!, a.args['mode']);
+          } on SlotRenderError catch (e) {
+            problems.add(GenerationProblem(a.id, e.message));
+            continue;
+          }
+          final flag = '_wait_${a.id}';
+          final rest = list.sublist(i + 1);
+          if (trace) lines.add(('${pad}logicRan(${emberString(a.id)});', a.id));
+          if (mode == 'restart') {
+            state.add('var $flag = 0;');
+            lines.add(('$pad$flag += 1;', a.id));
+            lines.add(('${pad}var _token_${a.id} = $flag;', a.id));
+            lines.add(('${pad}after($seconds, () {', a.id));
+            lines.add(('$pad  if ($flag != _token_${a.id}) return;', a.id));
+            actions(rest, indent + 1);
+            lines.add(('$pad});', a.id));
+          } else {
+            state.add('var $flag = false;');
+            lines.add(('${pad}if (!$flag) {', a.id));
+            lines.add(('$pad  $flag = true;', a.id));
+            lines.add(('$pad  after($seconds, () {', a.id));
+            lines.add(('$pad    $flag = false;', a.id));
+            actions(rest, indent + 2);
+            lines.add(('$pad  });', a.id));
+            lines.add(('$pad}', a.id));
+          }
+          return;
+        }
+        String code;
+        try {
+          code = render(def, a, hasOther: hasOther);
+        } on SlotRenderError catch (e) {
+          problems.add(GenerationProblem(a.id, e.message));
+          continue;
+        }
+        if (trace) lines.add(('${pad}logicRan(${emberString(a.id)});', a.id));
+        for (final l in const LineSplitter().convert(code)) {
+          lines.add(('$pad$l', a.id));
+        }
+      }
+    }
+
+    void body(int indent) {
+      final pad = '  ' * indent;
+      if (conditions.isEmpty) {
+        actions(row.actions, indent, traceRow: row.id);
+        return;
+      }
+      final joined = conditions.join(row.anyOf ? ' || ' : ' && ');
+      lines.add(('${pad}if ($joined) {', row.id));
+      actions(row.actions, indent + 1, traceRow: row.id);
+      if (row.otherwise.isNotEmpty) {
+        lines.add(('$pad} else {', row.id));
+        actions(row.otherwise, indent + 1);
+      }
+      lines.add(('$pad}', row.id));
+    }
+
+    switch (event.id) {
+      case 'event.every':
+        final v = '_every_${row.id}';
+        String seconds;
+        try {
+          seconds = renderSlot(event.slot('seconds')!, row.event.args['seconds']);
+        } on SlotRenderError catch (e) {
+          problems.add(GenerationProblem(row.event.id, e.message));
+          continue;
+        }
+        state.add('var $v = 0.0;');
+        lines.add(('$v += dt;', row.id));
+        lines.add(('if ($v >= $seconds) {', row.id));
+        lines.add(('  $v -= $seconds;', row.id));
+        body(1);
+        lines.add(('}', row.id));
+      case 'event.reaches':
+        final v = '_was_${row.id}';
+        state.add('var $v = false;');
+        lines.add(('if ($guard) {', row.id));
+        lines.add(('  if (!$v) {', row.id));
+        lines.add(('    $v = true;', row.id));
+        body(2);
+        lines.add(('  }', row.id));
+        lines.add(('} else {', row.id));
+        lines.add(('  $v = false;', row.id));
+        lines.add(('}', row.id));
+      default:
+        if (guard.isEmpty) {
+          body(0);
+        } else {
+          lines.add(('if ($guard) {', row.id));
+          body(1);
+          lines.add(('}', row.id));
+        }
+    }
+  }
+
+  // Assemble
+  final out = <_Line>[('// Generated by Ember from $logicName. Edit it in the Logic tab.', null)];
+  if (doc.values.isNotEmpty) {
+    out.add(('', null));
+    for (final v in doc.values) {
+      out.add(('var ${v.name} = ${_literal(v.initial)};', null));
+    }
+  }
+  if (state.isNotEmpty) {
+    out.add(('', null));
+    for (final s in state) {
+      out.add((s, null));
+    }
+  }
+  final callbacks = [..._callbackOrder.where(groups.containsKey), ...groups.keys.where((k) => !_callbackOrder.contains(k))];
+  for (final cb in callbacks) {
+    out.add(('', null));
+    out.add(('void $cb {', null));
+    for (final (text, element) in groups[cb]!) {
+      out.add((text.isEmpty ? '' : '  $text', element));
+    }
+    out.add(('}', null));
+  }
+
+  final map = <int, String>{};
+  for (var i = 0; i < out.length; i++) {
+    final e = out[i].$2;
+    if (e != null) map[i + 1] = e;
+  }
+  return GeneratedScript('${out.map((l) => l.$1).join('\n')}\n', map, problems);
+}
