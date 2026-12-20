@@ -47,6 +47,7 @@ import '../subsystems/two_d/top_down_controller.dart';
 import '../subsystems/ui/dialogue.dart';
 import '../subsystems/ui/minimap.dart';
 import '../subsystems/ui/ui_widgets.dart';
+import '../logic/logic_trace.dart';
 import 'interpreter.dart';
 import 'script_library.dart';
 
@@ -1721,6 +1722,11 @@ void registerScriptApi() {
     Doors.travel(name, spawnAt: spawnAt);
     return null;
   });
+  g['logicRan'] = _fn('logicRan', (a) {
+    final file = _lib.current?.file;
+    if (file != null && a.isNotEmpty) LogicTrace.instance.ran(file, '${a[0]}');
+    return null;
+  });
   g['restart'] = _fn('restart', (_) {
     EmberEngine.instance.restartScene();
     return null;
@@ -1931,6 +1937,7 @@ void _registerDocs() {
   ScriptApi._add('', 'Game flow', [
     ('loadLevel(name)', 'Fades out and loads another scene (optionally loadLevel(name, "Spawn Point")).'),
     ('restart()', 'Restarts the current scene.'),
+    ('logicRan(id)', 'Used by Logic rows to light up while playing; does nothing in exported games.'),
     ('after(seconds, () { ... })', 'Runs code once after a delay.'),
     ('every(seconds, () { ... })', 'Runs code repeatedly; returns a stop() function (or return false to stop).'),
     ('tween(seconds, (t) { ... }, ease: "inOut", then: () {...})', 'Animates: calls you with t from 0 to 1. Eases: linear, in, out, inOut, back.'),
