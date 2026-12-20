@@ -24,6 +24,7 @@ import 'panels/inspector_panel.dart';
 import 'panels/top_bar.dart';
 import 'panels/viewport_container.dart';
 import 'history.dart';
+import 'logic/logic_panel.dart';
 import 'project_session.dart';
 import 'script/script_workspace.dart';
 import 'shortcuts/editor_shortcuts.dart';
@@ -85,6 +86,7 @@ class _EmberEditorAppState extends State<EmberEditorApp> {
     super.initState();
     _lifecycle = AppLifecycleListener(onExitRequested: _onExitRequested);
     ProjectSession.instance.addListener(_onSessionChanged);
+    LogicTabRequest.instance.addListener(_onLogicTabRequest);
     registerAllSubsystems();
     LogicTrace.instance.enabled = true; // rows light up while playing in the editor
     Input.bindHardwareKeyboard();
@@ -333,10 +335,20 @@ class _EmberEditorAppState extends State<EmberEditorApp> {
     );
   }
 
+  /// Add → Logic (or Open logic) shows the drawer on the Logic tab.
+  void _onLogicTabRequest() {
+    if (!mounted) return;
+    setState(() {
+      _isBottomDrawerExpanded = true;
+      _workspace = 0;
+    });
+  }
+
   @override
   void dispose() {
     _lifecycle.dispose();
     ProjectSession.instance.removeListener(_onSessionChanged);
+    LogicTabRequest.instance.removeListener(_onLogicTabRequest);
     ProjectSession.instance.end();
     _engine.removeListener(_onEngineUpdate);
     ScriptWorkspaceController.instance.removeListener(_onScriptOpenRequest);

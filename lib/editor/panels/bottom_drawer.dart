@@ -14,6 +14,7 @@ import '../../subsystems/two_d/tilemap_editor.dart';
 import '../theme/ember_theme.dart';
 import '../hub/project_assets.dart';
 import '../hub/project_manifest.dart';
+import '../logic/logic_panel.dart';
 
 /// Bottom Drawer containing Console Logger, Asset Browser, Tilemap Palette, and Script Editor.
 ///
@@ -32,6 +33,21 @@ class BottomDrawer extends StatefulWidget {
     required this.onToggleExpand,
   });
 
+  /// Tallest the drawer may be while the Logic tab is open, out of the
+  /// [available] height it shares with the game view: at most 70%, and the
+  /// game view keeps at least 30% and 180 px.
+  static double logicMaxHeight(double available) {
+    final keep = (0.3 * available) < 180 ? 180.0 : 0.3 * available;
+    final cap = 0.7 * available;
+    final h = available - keep < cap ? available - keep : cap;
+    return h < 0 ? 0 : h;
+  }
+
+  /// The top bar above the game view and drawer.
+  static const double topBarHeight = 36;
+
+  static const int logicTab = 3;
+
   @override
   State<BottomDrawer> createState() => _BottomDrawerState();
 }
@@ -49,11 +65,25 @@ class _BottomDrawerState extends State<BottomDrawer> with SingleTickerProviderSt
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    _tabController = TabController(length: 4, vsync: this)..addListener(_onTab);
+    LogicTabRequest.instance.addListener(_showLogic);
+  }
+
+  void _onTab() {
+    if (mounted) setState(() {});
+  }
+
+  void _showLogic() {
+    if (!mounted) return;
+    _tabController.animateTo(BottomDrawer.logicTab);
+    setState(() {
+      if (_height < 320) _height = 320;
+    });
   }
 
   @override
   void dispose() {
+    LogicTabRequest.instance.removeListener(_showLogic);
     _tabController.dispose();
     _cmdController.dispose();
     super.dispose();
@@ -111,7 +141,10 @@ class _BottomDrawerState extends State<BottomDrawer> with SingleTickerProviderSt
       return _buildCollapsedFooter();
     }
 
-    final maxHeight = MediaQuery.sizeOf(context).height * 0.75;
+    final screen = MediaQuery.sizeOf(context).height;
+    final maxHeight = _tabController.index == BottomDrawer.logicTab
+        ? BottomDrawer.logicMaxHeight(screen - BottomDrawer.topBarHeight)
+        : screen * 0.75;
     return Container(
       height: _height.clamp(_minHeight, maxHeight < _minHeight ? _minHeight : maxHeight),
       decoration: const BoxDecoration(
@@ -159,6 +192,7 @@ class _BottomDrawerState extends State<BottomDrawer> with SingleTickerProviderSt
                     Tab(child: Row(children: [Icon(Icons.terminal, size: 13), SizedBox(width: 4), Text('Console')])),
                     Tab(child: Row(children: [Icon(Icons.folder_outlined, size: 13), SizedBox(width: 4), Text('Asset Browser')])),
                     Tab(child: Row(children: [Icon(Icons.grid_view_rounded, size: 13), SizedBox(width: 4), Text('Tilemap Palette')])),
+                    Tab(child: Row(children: [Icon(Icons.account_tree_outlined, size: 13), SizedBox(width: 4), Text('Logic')])),
                   ],
                 ),
                 const Spacer(),
@@ -185,6 +219,7 @@ class _BottomDrawerState extends State<BottomDrawer> with SingleTickerProviderSt
                 _buildConsoleTab(),
                 _buildAssetBrowserTab(),
                 TilemapPaletteWidget(engine: widget.engine),
+                LogicPanel(engine: widget.engine, project: widget.project),
               ],
             ),
           ),

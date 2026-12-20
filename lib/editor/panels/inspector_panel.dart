@@ -33,6 +33,9 @@ import '../../subsystems/ui/dialogue.dart';
 import '../../subsystems/ui/ui_text.dart';
 import '../../subsystems/ui/ui_widgets.dart';
 import '../hub/project_assets.dart';
+import '../logic/logic_panel.dart';
+import '../project_session.dart';
+import '../../logic/logic_files.dart';
 import '../theme/ember_theme.dart';
 import 'property_card.dart';
 import '../ui_primitives/anchor_selector.dart';
@@ -1423,7 +1426,52 @@ class _InspectorPanelState extends State<InspectorPanel> {
       c is AudioSourceComponent ||
       c is ScriptComponent;
 
+  /// A Script Component running a logic: the logic's name, Open logic, its
+  /// values, and Make unique when another object shares it.
+  Widget _buildLogicCard(ScriptComponent script) {
+    final file = LogicFiles.logicFileOf(script.scriptName);
+    return ListenableBuilder(
+      listenable: widget.engine,
+      builder: (context, _) {
+        final project = ProjectSession.instance.project;
+        final playing = widget.engine.playState != PlayState.stopped;
+        final owner = widget.engine.selectedEntity;
+        final shared = widget.engine.activeScene.allEntities.any((e) =>
+            e != owner && e.getComponents<ScriptComponent>().any((c) => c.scriptName == script.scriptName));
+        Widget makeUnique() {
+          final button = TextButton(
+            key: const Key('logic-make-unique'),
+            onPressed: playing || project == null || owner == null
+                ? null
+                : () => setState(() => LogicFiles.makeUnique(project, owner, script)),
+            child: const Text('Make unique', style: TextStyle(fontSize: 11)),
+          );
+          return playing ? Tooltip(message: stopToChange, child: button) : button;
+        }
+
+        final footer = Wrap(children: [
+          TextButton.icon(
+            key: const ValueKey('open-logic'),
+            onPressed: () => LogicTabRequest.instance.open(file),
+            icon: const Icon(Icons.account_tree_outlined, size: 13),
+            label: const Text('Open logic', style: TextStyle(fontSize: 11)),
+          ),
+          if (shared) makeUnique(),
+        ]);
+        return GenericComponentCard(
+          component: script,
+          title: 'Logic · ${LogicFiles.displayName(file)}',
+          icon: Icons.account_tree_outlined,
+          properties: script.inspectableProperties.where((p) => p.name.startsWith('var:')).toList(),
+          footer: footer,
+          onChanged: () => setState(() {}),
+        );
+      },
+    );
+  }
+
   Widget _buildScriptCard(ScriptComponent script) {
+    if (LogicFiles.isLogicScript(script.scriptName)) return _buildLogicCard(script);
     // Your .ember scripts first, then the ones compiled into the engine.
     final ember = EmberScripts.instance.names;
     final builtIn = ScriptRegistry.builtInScripts..sort();
@@ -1597,6 +1645,10 @@ class _InspectorPanelState extends State<InspectorPanel> {
           case 'Script':
             entity.addComponent(ScriptComponent(scriptName: 'Procedural Rotator'));
             break;
+          case 'Logic':
+            final project = ProjectSession.instance.project;
+            if (project != null) showAddLogicDialog(context, project, entity).then((_) => mounted ? setState(() {}) : null);
+            break;
           case 'Camera2D':
             if (!entity.hasComponent<Transform2DComponent>()) entity.addComponent(Transform2DComponent());
             entity.addComponent(Camera2DComponent());
@@ -1693,6 +1745,7 @@ class _InspectorPanelState extends State<InspectorPanel> {
         PopupMenuItem(enabled: false, child: Text('--- Core Subsystems ---', style: TextStyle(fontSize: 10, color: EmberTheme.textMuted))),
         PopupMenuItem(value: 'AudioSource', child: Text('Audio Source', style: TextStyle(fontSize: 11))),
         PopupMenuItem(value: 'Script', child: Text('Gameplay Script', style: TextStyle(fontSize: 11))),
+        PopupMenuItem(value: 'Logic', child: Text('Logic (no code)', style: TextStyle(fontSize: 11))),
       ],
       child: Container(
         height: 28,
