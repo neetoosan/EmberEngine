@@ -46,3 +46,6 @@ app.*.map.json
 
 # Game package staged by Android export (lib/editor/hub/game_exporter.dart)
 /assets/game/game.emberpkg.json
+
+# Brainstorming mockups
+.superpowers/
