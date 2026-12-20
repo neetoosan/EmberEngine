@@ -10,6 +10,7 @@ import '../core/event_bus.dart' show LogSeverity;
 import '../core/game_script.dart';
 import 'api.dart';
 import 'ast.dart';
+import 'game_values.dart';
 import 'interpreter.dart';
 import 'lexer.dart';
 import 'parser.dart';
@@ -96,6 +97,7 @@ class EmberScripts extends ChangeNotifier {
         _texts[e.key] = e.value;
       }
     }
+    GameValues.instance.load(scripts[GameValues.fileName]);
     textRevision++;
     notifyListeners();
   }
@@ -153,9 +155,14 @@ class EmberScripts extends ChangeNotifier {
     _runtimeErrors.clear();
     output.clear();
     gameData.clear();
+    GameValues.instance.applyAll(gameData);
     current = null;
     notifyListeners();
   }
+
+  /// The running game restarted (e.g. after Game Over): game values that
+  /// reset on restart go back to their starting values.
+  void onRestart() => GameValues.instance.applyRestart(gameData);
 
   void clearRuntimeErrors() {
     _runtimeErrors.clear();

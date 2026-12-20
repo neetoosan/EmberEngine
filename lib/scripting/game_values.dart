@@ -1,0 +1,113 @@
+/// Game values: game-wide numbers, texts and flags (Score, Lives, state…)
+/// declared once per project in `game.values` and read by every script as
+/// `Game.data.<name>`. Logic rows pick them from a list.
+library;
+
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+
+enum GameValueType { number, text, flag }
+
+/// When a value goes back to its starting value.
+enum GameValueLifetime {
+  /// Set when Play starts and again on every restart (Score).
+  resetOnRestart,
+
+  /// Set only when Play starts; kept through restarts and level changes (Lives).
+  keepForRun,
+}
+
+@immutable
+class GameValue {
+  final String name;
+  final GameValueType type;
+  final Object initial;
+  final GameValueLifetime lifetime;
+
+  const GameValue({
+    required this.name,
+    required this.type,
+    required this.initial,
+    this.lifetime = GameValueLifetime.resetOnRestart,
+  });
+
+  Map<String, Object?> toJson() => {
+        'name': name,
+        'type': type.name,
+        'initial': initial,
+        'lifetime': lifetime.name,
+      };
+
+  /// Throws [FormatException] when [json] isn't a valid game value.
+  factory GameValue.fromJson(Map json) {
+    final name = json['name'];
+    if (name is! String || !RegExp(r'^[A-Za-z_]\w*$').hasMatch(name)) {
+      throw FormatException('game value name should be a word, not $name');
+    }
+    final type = GameValueType.values.asNameMap()[json['type']] ?? GameValueType.number;
+    final lifetime = GameValueLifetime.values.asNameMap()[json['lifetime']] ?? GameValueLifetime.resetOnRestart;
+    return GameValue(name: name, type: type, initial: _coerce(type, json['initial']), lifetime: lifetime);
+  }
+
+  static Object _coerce(GameValueType type, Object? v) => switch (type) {
+        GameValueType.number => v is num ? v : num.tryParse('$v') ?? 0,
+        GameValueType.text => v?.toString() ?? '',
+        GameValueType.flag => v == true || v == 'true',
+      };
+}
+
+class GameValues extends ChangeNotifier {
+  static final GameValues instance = GameValues._();
+  GameValues._();
+
+  /// The project file (a text entry in `EmberProject.scripts`).
+  static const String fileName = 'game.values';
+
+  List<GameValue> _values = const [];
+
+  List<GameValue> get all => _values;
+
+  GameValue? byName(String name) {
+    for (final v in _values) {
+      if (v.name == name) return v;
+    }
+    return null;
+  }
+
+  /// Reads `game.values`. Missing or damaged text means no values.
+  void load(String? json) {
+    var values = <GameValue>[];
+    if (json != null && json.trim().isNotEmpty) {
+      try {
+        final list = jsonDecode(json);
+        if (list is List) values = [for (final e in list) GameValue.fromJson(e as Map)];
+      } catch (_) {
+        values = [];
+      }
+    }
+    _values = List.unmodifiable(values);
+    notifyListeners();
+  }
+
+  String toJsonText() => const JsonEncoder.withIndent('  ').convert([for (final v in _values) v.toJson()]);
+
+  void set(List<GameValue> values) {
+    _values = List.unmodifiable(values);
+    notifyListeners();
+  }
+
+  /// Play started: every value gets its starting value.
+  void applyAll(Map<Object?, Object?> data) {
+    for (final v in _values) {
+      data[v.name] = v.initial;
+    }
+  }
+
+  /// The game restarted: only [GameValueLifetime.resetOnRestart] values reset.
+  void applyRestart(Map<Object?, Object?> data) {
+    for (final v in _values) {
+      if (v.lifetime == GameValueLifetime.resetOnRestart) data[v.name] = v.initial;
+    }
+  }
+}

@@ -382,7 +382,10 @@ class EmberEngine with ChangeNotifier {
   void restartScene() {
     final json = _runningSceneJson ?? _savedSceneSnapshot;
     if (json == null) return;
-    _pendingSceneChange = () => _startRunningScene(EmberScene.fromJson(json));
+    _pendingSceneChange = () {
+      EmberScripts.instance.onRestart();
+      _startRunningScene(EmberScene.fromJson(json));
+    };
   }
 
   /// Switches the running game to [scene] (e.g. the next level). Safe to call
