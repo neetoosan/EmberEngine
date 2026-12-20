@@ -33,6 +33,7 @@ import '../subsystems/physics/physics_world3d.dart';
 import '../subsystems/physics/rigid_body2d.dart';
 import '../subsystems/physics/tile_collision.dart';
 import '../subsystems/story/story_player.dart';
+import '../subsystems/three_d/model3d.dart';
 import '../subsystems/three_d/components3d.dart';
 import '../subsystems/two_d/bullet_pool.dart';
 import '../subsystems/two_d/camera2d.dart';
@@ -277,6 +278,7 @@ const Map<String, List<String>> _componentAliases = {
   'bullets': ['bulletpool2d'],
   'follower': ['pathfollower2d'],
   'minimap': ['uiminimap'],
+  'model': ['model3d'],
 };
 
 /// Optional settings shared by bullets.fire / ring / spread.
@@ -312,31 +314,9 @@ const Map<String, List<String>> _componentAliases = {
 }
 
 // Keyboard names: 'A', 'Space', 'Left', 'Enter', 'Shift', 'Escape', ...
-final Map<String, LogicalKeyboardKey> _keyCache = {};
-const _keyAliases = {
-  'space': LogicalKeyboardKey.space, 'left': LogicalKeyboardKey.arrowLeft, 'right': LogicalKeyboardKey.arrowRight,
-  'up': LogicalKeyboardKey.arrowUp, 'down': LogicalKeyboardKey.arrowDown, 'enter': LogicalKeyboardKey.enter,
-  'return': LogicalKeyboardKey.enter, 'esc': LogicalKeyboardKey.escape, 'escape': LogicalKeyboardKey.escape,
-  'shift': LogicalKeyboardKey.shiftLeft, 'ctrl': LogicalKeyboardKey.controlLeft, 'control': LogicalKeyboardKey.controlLeft,
-  'alt': LogicalKeyboardKey.altLeft, 'tab': LogicalKeyboardKey.tab, 'backspace': LogicalKeyboardKey.backspace,
-};
-
 LogicalKeyboardKey _key(Object? name) {
   final s = arg<String>([name], 0, 'key name');
-  final k = s.toLowerCase();
-  final cached = _keyCache[k];
-  if (cached != null) return cached;
-  var key = _keyAliases[k];
-  if (key == null) {
-    for (final candidate in LogicalKeyboardKey.knownLogicalKeys) {
-      if (candidate.keyLabel.toLowerCase() == k || (candidate.debugName?.toLowerCase() ?? '') == k) {
-        key = candidate;
-        break;
-      }
-    }
-  }
-  if (key == null) throw ScriptArgumentError('unknown key "$s" (try "A", "Space", "Left", "Enter", "Shift")');
-  return _keyCache[k] = key;
+  return Input.keyNamed(s) ?? (throw ScriptArgumentError('unknown key "$s" (try "A", "Space", "Left", "Enter", "Shift")'));
 }
 
 EngineAction _action(Object? name) {
@@ -506,7 +486,7 @@ class _EntityHost extends HostType {
       case 'layer':
         return t2?.zIndex ?? 0;
       case 'scale':
-        return t2?.scale.clone() ?? Vector2(1, 1);
+        return t2?.scale.clone() ?? t3?.scale.clone() ?? Vector2(1, 1);
       case 'width':
         return t2?.size.x ?? 0.0;
       case 'height':
@@ -674,6 +654,7 @@ class _EntityHost extends HostType {
         t2?.zIndex = n().round();
       case 'scale':
         if (t2 != null) t2.scale = value is num ? Vector2.all(value.toDouble()) : _vec(value, 'scale');
+        if (t3 != null) t3.scale = value is num ? Vector3.all(value.toDouble()) : _vec3(value, 'scale');
       case 'width':
         if (t2 != null) t2.size = Vector2(n(), t2.size.y);
       case 'height':
@@ -1020,6 +1001,9 @@ class _ComponentHost extends HostType {
           (c as UIMinimapComponent).revealAll();
           return null;
         }), null),
+    // Model 3D
+    'loaded': ((c) => c is Model3DComponent, (c, _) => (c as Model3DComponent).loaded, null),
+    'size': ((c) => c is Model3DComponent, (c, _) => (c as Model3DComponent).size.clone(), null),
     // Camera rooms
     'room': ((c) => c is Camera2DComponent, (c, _) => (c as Camera2DComponent).room?.entity, null),
     'snapToTarget': ((c) => c is Camera2DComponent, (c, n) => _fn(n, (_) {
@@ -1542,8 +1526,10 @@ EmberEntity spawnCopy(EmberEntity template, Object? at) {
   // Spawned copies keep the template's names (scripts compare other.name), unlike Ctrl+D copies
   void rename(EmberEntity from, EmberEntity to) {
     to.name = from.name;
-    for (var i = 0; i < from.children.length && i < to.children.length; i++) {
-      rename(from.children[i], to.children[i]);
+    // Generated parts (a model's) already have their names
+    final a = [for (final c in from.children) if (!c.generated) c], b = [for (final c in to.children) if (!c.generated) c];
+    for (var i = 0; i < a.length && i < b.length; i++) {
+      rename(a[i], b[i]);
     }
   }
 
@@ -2011,6 +1997,7 @@ void _registerDocs() {
     ('mover', 'Its Top-Down Controller (move(dir), velocity, facing, knockback(v)).'),
     ('controller', 'Its Platformer Controller (move(x, jumpHeld, jumpPressed), grounded, bounce()), or in 3D its Character Controller 3D (move(dir), jump(), grounded).'),
     ('mesh', 'Its Mesh Renderer 3D (color, emission, opacity, flash()).'),
+    ('model', 'Its Model 3D (path, loaded, size). The parts of the model are children: self.child("Body").'),
     ('enemy', 'Its Enemy AI 3D (target, state, speed, …).'),
     ('story', 'Its Story Player (variable(name), setVariable(name, value), jump(label), label, ended, speaker).'),
     ('hitbox', 'Its Hitbox 2D.'),

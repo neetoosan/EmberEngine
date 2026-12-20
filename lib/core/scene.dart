@@ -13,6 +13,7 @@ import '../subsystems/physics/character_controller3d.dart';
 import '../subsystems/physics/rigid_body2d.dart';
 import '../subsystems/three_d/camera3d.dart';
 import '../subsystems/three_d/components3d.dart';
+import '../subsystems/three_d/model3d.dart';
 import '../subsystems/three_d/lighting.dart';
 import '../subsystems/three_d/material.dart';
 import '../subsystems/two_d/camera2d.dart';
@@ -450,6 +451,7 @@ class EmberScene with ChangeNotifier {
     });
 
     register3DComponents();
+    registerModel3D();
     registerFlameComponents();
     registerAudioComponents();
     registerParticleComponents();

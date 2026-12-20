@@ -211,6 +211,7 @@ void main() {
     expect(index, contains('Frost Breaker (made with Ember Engine)'));
     expect(pngSize(File('$folder/favicon.png').readAsBytesSync()), (32, 32));
     expect(pngSize(File('$folder/icons/Icon-512.png').readAsBytesSync()), (512, 512));
+    expect(jsonDecode(File('$folder/manifest.json').readAsStringSync())['orientation'], 'landscape', reason: 'the template is a landscape game');
 
     final zip = (await tester.runAsync(() => GameExporter.zipWebForItch(folder)))!;
     final listing = (Process.runSync('tar', ['-tf', zip]).stdout as String).split(RegExp(r'\r?\n'));

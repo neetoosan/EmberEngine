@@ -28,6 +28,8 @@ import '../../templates/gems_scripts.dart';
 import '../../templates/bastion_game.dart';
 import '../../templates/clash_game.dart';
 import '../../templates/kindred_game.dart';
+import '../../templates/rush_game.dart';
+import '../../templates/rush_scripts.dart';
 import '../../templates/kindred_scripts.dart';
 import '../../templates/clash_scripts.dart';
 import '../../templates/depths_game.dart';
@@ -48,9 +50,11 @@ import '../../templates/story_game.dart';
 import '../../templates/story_scripts.dart';
 import '../../templates/siege_scripts.dart';
 import 'project_manifest.dart';
+import '../../core/touch_layout.dart';
 
 /// Identifier enum for built-in starter templates.
 enum ProjectTemplateType {
+  rush,
   kindred,
   clash,
   pulse,
@@ -102,6 +106,7 @@ class ProjectTemplate {
     required String name,
     String? author,
     RenderPipelineMode? overridePipeline,
+    GameOrientation? orientation,
   }) {
     final projId = 'proj_${DateTime.now().millisecondsSinceEpoch}';
     final pipeline = overridePipeline ?? defaultPipeline;
@@ -117,6 +122,13 @@ class ProjectTemplate {
 
     // Build template specific scene & scripts
     switch (type) {
+      case ProjectTemplateType.rush:
+        project.scenes[Rush.garage] = buildRushGarage();
+        project.scenes[Rush.drive] = buildRushDrive();
+        project.defaultSceneName = Rush.garage;
+        project.scripts.addAll(rushScripts); // editable in the Script workspace
+        project.assets.addAll(Rush.assetFiles); // the Blender models too
+        break;
       case ProjectTemplateType.kindred:
         project.scenes[Kindred.title] = buildKindredTitle();
         project.scenes[Kindred.grove] = buildKindredGrove();
@@ -250,7 +262,41 @@ class ProjectTemplate {
         break;
     }
 
+    // How it plays on phones and tablets
+    project.game.orientation = (orientation ?? GameOrientation.landscape).name;
+    project.game.touch = touchLayoutFor(type);
     return project;
+  }
+
+  /// The on-screen controls each template is made for. Games played by
+  /// tapping or dragging on the screen itself (puzzles, cards, Nova, tower
+  /// defense...) show no joystick.
+  static TouchLayout touchLayoutFor(ProjectTemplateType type) {
+    TouchButton b(String label, String key, String icon) => TouchButton(label: label, key: key, icon: icon);
+    return switch (type) {
+      ProjectTemplateType.rush => TouchLayout(stick: true, buttons: [b('Boost', 'Space', 'dash'), b('Brake', 'S', 'guard')]),
+      ProjectTemplateType.kindred => TouchLayout(stick: true, buttons: [b('Shoot', 'F', 'shoot'), b('Dash', 'G', 'dash')]),
+      ProjectTemplateType.clash => TouchLayout(stick: true, stickKeys: true, buttons: [b('Jab', 'F', 'attack'), b('Kick', 'G', 'kick'), b('Guard', 'H', 'guard')]),
+      ProjectTemplateType.spire => TouchLayout(stick: true, stickKeys: true, buttons: [b('Jump', 'Space', 'jump'), b('Attack', 'J', 'attack'), b('Dash', 'Shift', 'dash')]),
+      ProjectTemplateType.depths => TouchLayout(stick: true, stickKeys: true, buttons: [b('Dash', 'Shift', 'dash')]), // touch the screen to aim and cast
+      ProjectTemplateType.nova => TouchLayout(buttons: [b('Bomb', 'B', 'bomb')]), // drag anywhere to fly
+      ProjectTemplateType.arena => TouchLayout(stick: true, buttons: [b('Jump', 'action:jump', 'jump'), b('Sprint', 'action:sprint', 'sprint'), b('Swap', 'Q', 'swap')]),
+      ProjectTemplateType.legends => TouchLayout(stick: true, buttons: [b('Attack', 'J', 'attack'), b('Talk', 'action:interact', 'interact'), b('Potion', 'Q', '')]),
+      ProjectTemplateType.quest => TouchLayout(stick: true, buttons: [b('Jump', 'action:jump', 'jump'), b('Run', 'action:sprint', 'sprint')]),
+      ProjectTemplateType.platformer2d => TouchLayout(stick: true, buttons: [b('Jump', 'Space', 'jump')]),
+      ProjectTemplateType.fps3d => TouchLayout.classic(),
+      ProjectTemplateType.pulse ||
+      ProjectTemplateType.isles ||
+      ProjectTemplateType.bastion ||
+      ProjectTemplateType.gems ||
+      ProjectTemplateType.solitaire ||
+      ProjectTemplateType.story ||
+      ProjectTemplateType.siege ||
+      ProjectTemplateType.flappy ||
+      ProjectTemplateType.particles ||
+      ProjectTemplateType.blank =>
+        TouchLayout.none(),
+    };
   }
 
   // --- Template Generators ---
@@ -564,6 +610,23 @@ class TemplateCatalog {
         'Undo, hints and auto-finish',
         'Score, moves, timer and saved records',
         'A full pixel-art deck to reuse in other card games',
+      ],
+    ),
+    ProjectTemplate(
+      type: ProjectTemplateType.rush,
+      title: 'Ember Rush',
+      subtitle: 'Endless 3D Racer',
+      description:
+          'An endless night drive through a neon city, in 3D. Weave through traffic, skim past cars for near misses, grab boost crystals for nitro and dodge road works as the speed climbs past 200 km/h. The cars and the city are low-poly Blender models (glTF), with a chase camera, a garage with paint colours, best scores, gamepad and touch controls.',
+      icon: Icons.directions_car_filled_rounded,
+      accentColor: Color(0xFFF472B6),
+      defaultPipeline: RenderPipelineMode.threeD,
+      tags: ['3D', 'Racing', 'Endless', 'glTF models', 'Blender', 'Gamepad', 'Music'],
+      features: [
+        'Cars and a city kit modelled in Blender, imported as .glb',
+        'An endless street: pieces recycled ahead of the car, out of sight in the fog',
+        'Traffic in lanes, near misses, nitro boost, road works',
+        'Chase camera that widens with speed; paint colours in the garage',
       ],
     ),
     ProjectTemplate(

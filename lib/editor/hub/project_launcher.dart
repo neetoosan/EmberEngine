@@ -6,6 +6,7 @@ import '../theme/ember_theme.dart';
 import 'project_manifest.dart';
 import 'project_storage.dart';
 import 'template_manifest.dart';
+import '../../core/touch_layout.dart';
 import 'project_package.dart';
 
 /// Full-screen Startup Hub / Project Launcher for Ember Engine.
@@ -802,6 +803,7 @@ class _NewProjectWizardDialogState extends State<_NewProjectWizardDialog> {
   late TextEditingController _nameController;
   late TextEditingController _authorController;
   late RenderPipelineMode _selectedPipeline;
+  GameOrientation _orientation = GameOrientation.landscape;
 
   @override
   void initState() {
@@ -949,6 +951,33 @@ class _NewProjectWizardDialogState extends State<_NewProjectWizardDialog> {
                   ),
                 ),
               ),
+
+              const SizedBox(height: 14),
+
+              // Which way phones and tablets show the game
+              const Text('Screen on phones and tablets', style: TextStyle(color: Colors.white70, fontSize: 11)),
+              const SizedBox(height: 6),
+              SegmentedButton<GameOrientation>(
+                key: const ValueKey('wizard-orientation'),
+                segments: [
+                  for (final o in GameOrientation.values)
+                    ButtonSegment(
+                      value: o,
+                      label: Text(o.label, style: const TextStyle(fontSize: 12)),
+                      icon: Icon(switch (o) {
+                        GameOrientation.landscape => Icons.stay_current_landscape_rounded,
+                        GameOrientation.portrait => Icons.stay_current_portrait_rounded,
+                        GameOrientation.auto => Icons.screen_rotation_rounded,
+                      }, size: 16),
+                    ),
+                ],
+                selected: {_orientation},
+                showSelectedIcon: false,
+                onSelectionChanged: (v) => setState(() => _orientation = v.first),
+              ),
+              const SizedBox(height: 4),
+              Text('${_orientation.help}. On-screen controls: ${ProjectTemplate.touchLayoutFor(_selectedTemplate.type).summary}. Both can be changed later in Project Settings.',
+                  style: const TextStyle(color: Colors.white38, fontSize: 10.5)),
             ],
           ),
         ),
@@ -968,6 +997,7 @@ class _NewProjectWizardDialogState extends State<_NewProjectWizardDialog> {
               name: _nameController.text.trim(),
               author: _authorController.text.trim(),
               overridePipeline: _selectedPipeline,
+              orientation: _orientation,
             );
             Navigator.of(context).pop();
             widget.onCreate(proj);

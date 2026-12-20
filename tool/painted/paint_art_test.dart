@@ -3,7 +3,7 @@
 //
 //   flutter test tool/painted/paint_art_test.dart
 //
-// Output: assets/templates/{nova,bastion,depths,spire,isles,pulse,clash,kindred}/* (committed, so this only needs to be
+// Output: assets/templates/{nova,bastion,depths,spire,isles,pulse,clash,kindred,rush}/* (committed, so this only needs to be
 // re-run after changing the art below). The older templates' pixel art comes
 // from tool/generate_template_art.dart.
 library;
@@ -25,6 +25,7 @@ part 'kindred_art.dart';
 part 'spire_art.dart';
 part 'nova_art.dart';
 part 'pulse_art.dart';
+part 'rush_art.dart';
 part 'synth.dart';
 
 void main() {
@@ -38,6 +39,7 @@ void main() {
     if (only == null || only == 'pulse') await _paintPulse();
     if (only == null || only == 'clash') await _paintClash();
     if (only == null || only == 'kindred') await _paintKindred();
+    if (only == null || only == 'rush') await _paintRush();
   }, timeout: const Timeout(Duration(minutes: 5)));
 }
 

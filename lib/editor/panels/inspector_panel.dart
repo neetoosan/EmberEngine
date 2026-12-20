@@ -8,6 +8,7 @@ import '../../core/event_bus.dart';
 import '../../core/game_script.dart';
 import '../../core/transform2d.dart';
 import '../../core/transform3d.dart';
+import '../../subsystems/three_d/model3d.dart';
 import '../../subsystems/three_d/components3d.dart';
 import '../../subsystems/three_d/lighting.dart';
 import '../../subsystems/three_d/camera3d.dart';
@@ -1553,6 +1554,10 @@ class _InspectorPanelState extends State<InspectorPanel> {
           case 'MeshRenderer3D':
             entity.addComponent(MeshRenderer3DComponent());
             break;
+          case 'Model3D':
+            if (!entity.hasComponent<Transform3DComponent>()) entity.addComponent(Transform3DComponent());
+            entity.addComponent(Model3DComponent());
+            break;
           case 'Light':
             entity.addComponent(LightComponent());
             break;
@@ -1650,6 +1655,7 @@ class _InspectorPanelState extends State<InspectorPanel> {
       itemBuilder: (context) => const [
         PopupMenuItem(enabled: false, child: Text('--- 3D Subsystems ---', style: TextStyle(fontSize: 10, color: EmberTheme.textMuted))),
         PopupMenuItem(value: 'MeshRenderer3D', child: Text('Mesh Renderer 3D', style: TextStyle(fontSize: 11))),
+        PopupMenuItem(value: 'Model3D', child: Text('Model 3D (.glb / .gltf)', style: TextStyle(fontSize: 11))),
         PopupMenuItem(value: 'Light', child: Text('Light Source', style: TextStyle(fontSize: 11))),
         PopupMenuItem(value: 'Camera', child: Text('Camera', style: TextStyle(fontSize: 11))),
         PopupMenuItem(value: 'RigidBody3D', child: Text('RigidBody 3D', style: TextStyle(fontSize: 11))),

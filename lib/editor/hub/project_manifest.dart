@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 import '../../core/scene.dart';
 import '../../core/scene_serializer.dart';
+import '../../core/touch_layout.dart';
+import '../../subsystems/two_d/camera2d.dart';
 
 /// Render pipeline modes supported by Ember Engine.
 enum RenderPipelineMode {
@@ -38,6 +40,14 @@ class GameSettings {
   /// MSIX publisher (Partner Center: Package/Identity/Publisher, e.g. CN=1A2B...). Empty: `CN=<publisher>`.
   String msixPublisher;
 
+  /// Phones and tablets: "landscape", "portrait" or "auto". Empty (projects
+  /// made before this setting): from the first scene's camera shape.
+  String orientation;
+
+  /// Phones and tablets: the on-screen controls. Null (projects made before
+  /// this setting): the classic joystick, Sprint, Fire and Jump.
+  TouchLayout? touch;
+
   GameSettings({
     this.displayName = '',
     this.publisher = '',
@@ -46,7 +56,12 @@ class GameSettings {
     this.iconPath = '',
     this.msixName = '',
     this.msixPublisher = '',
+    this.orientation = '',
+    this.touch,
   });
+
+  /// The on-screen controls the game shows on touch screens.
+  TouchLayout get touchLayout => touch ?? TouchLayout.classic();
 
   Map<String, dynamic> toJson() => {
         if (displayName.isNotEmpty) 'displayName': displayName,
@@ -56,6 +71,8 @@ class GameSettings {
         if (iconPath.isNotEmpty) 'iconPath': iconPath,
         if (msixName.isNotEmpty) 'msixName': msixName,
         if (msixPublisher.isNotEmpty) 'msixPublisher': msixPublisher,
+        if (orientation.isNotEmpty) 'orientation': orientation,
+        if (touch != null) 'touch': touch!.toJson(),
       };
 
   factory GameSettings.fromJson(Object? json) {
@@ -68,6 +85,8 @@ class GameSettings {
       iconPath: json['iconPath'] as String? ?? '',
       msixName: json['msixName'] as String? ?? '',
       msixPublisher: json['msixPublisher'] as String? ?? '',
+      orientation: json['orientation'] as String? ?? '',
+      touch: json['touch'] == null ? null : TouchLayout.fromJson(json['touch']),
     );
   }
 
@@ -114,6 +133,19 @@ class EmberProject {
 
   /// Who makes the game.
   String get publisherName => game.publisher.trim().isEmpty ? author : game.publisher.trim();
+
+  /// Which way the game faces on phones: the setting, or (when unset) the
+  /// shape of the first scene's 2D camera (taller than wide: portrait).
+  GameOrientation get orientation {
+    final set = GameOrientation.byName(game.orientation);
+    if (set != null) return set;
+    if (scenes.isEmpty) return GameOrientation.landscape;
+    for (final cam in activeScene.componentsOf<Camera2DComponent>()) {
+      if (cam.designWidth > 0 && cam.designHeight > cam.designWidth) return GameOrientation.portrait;
+      return GameOrientation.landscape;
+    }
+    return GameOrientation.landscape;
+  }
 
   EmberProject({
     required this.id,

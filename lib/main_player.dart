@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'core/assets.dart';
@@ -11,6 +12,8 @@ import 'core/event_bus.dart';
 import 'core/gamepad.dart';
 import 'core/input.dart';
 import 'core/scene.dart';
+import 'core/touch_layout.dart';
+import 'subsystems/three_d/model3d.dart';
 import 'editor/hub/project_manifest.dart';
 import 'editor/hub/project_package.dart';
 import 'editor/mobile/virtual_joystick.dart';
@@ -18,6 +21,15 @@ import 'editor/panels/viewport_container.dart';
 import 'game/game_scripts.dart';
 import 'scripting/script_library.dart';
 import 'subsystems/audio/audio_output.dart';
+
+/// Locks the screen to [o] on phones and tablets (auto-rotate: any way).
+void applyOrientation(GameOrientation o) {
+  SystemChrome.setPreferredOrientations(switch (o) {
+    GameOrientation.landscape => const [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight],
+    GameOrientation.portrait => const [DeviceOrientation.portraitUp],
+    GameOrientation.auto => const <DeviceOrientation>[],
+  });
+}
 
 /// Standalone Game Runtime Player Entry Point for Ember Engine.
 ///
@@ -38,6 +50,8 @@ void main(List<String> args) async {
   // Saved progress is loaded before the first scene starts, so its scripts see it.
   // Keyed by project name (not display title) so renaming the game keeps saves.
   await SaveData.instance.open(project?.name ?? 'Ember Demo');
+  // 3D models are read before the first scene starts, so scripts can reach their parts
+  if (project != null) await ModelLibrary.instance.preload(project.assets);
   // Right-click belongs to the game (strategy games), not the browser menu
   if (kIsWeb) BrowserContextMenu.disableContextMenu();
   GamepadInput.instance.start();
@@ -103,6 +117,13 @@ class _EmberPlayerAppState extends State<EmberPlayerApp> {
   final FocusNode _focusNode = FocusNode();
   bool _showTouchControls = false;
 
+  /// Hidden while a keyboard or gamepad is being used; back on the next touch.
+  bool _touchInUse = true;
+
+  late final TouchLayout _touchLayout = widget.project?.game.touchLayout ?? TouchLayout.classic();
+
+  bool get _mobile => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+
   @override
   void initState() {
     super.initState();
@@ -123,15 +144,35 @@ class _EmberPlayerAppState extends State<EmberPlayerApp> {
     }
 
     // Touch controls by default on phones and tablets
-    _showTouchControls = !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+    _showTouchControls = _mobile;
+    if (_mobile) {
+      applyOrientation(widget.project?.orientation ?? GameOrientation.landscape);
+      // The whole screen for the game: no status or navigation bar until a swipe
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    }
+    HardwareKeyboard.instance.addHandler(_onHardwareKey);
+    GamepadInput.instance.activity.addListener(_onPad);
 
     // Auto-start simulation in player runtime
     _engine.play();
     _focusNode.requestFocus();
   }
 
+  bool _onHardwareKey(KeyEvent event) {
+    if (event is KeyDownEvent && _touchInUse && event.logicalKey != LogicalKeyboardKey.f1) {
+      setState(() => _touchInUse = false);
+    }
+    return false;
+  }
+
+  void _onPad() {
+    if (_touchInUse) setState(() => _touchInUse = false);
+  }
+
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onHardwareKey);
+    GamepadInput.instance.activity.removeListener(_onPad);
     _focusNode.dispose();
     _engine.stop();
     super.dispose();
@@ -157,18 +198,22 @@ class _EmberPlayerAppState extends State<EmberPlayerApp> {
         body: KeyboardListener(
           focusNode: _focusNode,
           onKeyEvent: _handleKeyEvent,
-          child: Stack(
-            // Fill the window: the overlay may be zero-sized, which would otherwise collapse the stack.
-            fit: StackFit.expand,
-            children: [
-              // 1. Fullscreen Viewport Canvas
-              Positioned.fill(
-                child: ViewportContainer(engine: _engine),
-              ),
+          child: Listener(
+            // A finger on the screen brings the touch controls back
+            onPointerDown: (e) {
+              if (e.kind == PointerDeviceKind.touch && !_touchInUse) setState(() => _touchInUse = true);
+            },
+            child: Stack(
+              // Fill the window: the overlay may be zero-sized, which would otherwise collapse the stack.
+              fit: StackFit.expand,
+              children: [
+                // 1. Fullscreen Viewport Canvas
+                Positioned.fill(child: ViewportContainer(engine: _engine)),
 
-              // 2. Touch Overlay (F1 toggles on desktop)
-              VirtualJoystickOverlay(isVisible: _showTouchControls),
-            ],
+                // 2. The game's own touch controls (F1 toggles them on desktop)
+                if (_showTouchControls && _touchInUse) Positioned.fill(child: TouchControlsOverlay(layout: _touchLayout)),
+              ],
+            ),
           ),
         ),
       ),

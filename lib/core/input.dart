@@ -34,6 +34,38 @@ class Input {
   static bool get isPointerLocked => MouseLock.locked;
 
   static void setVirtualJoystick(vm.Vector2 axis) => InputManager._singleton.setVirtualJoystick(axis);
+
+  /// The on-screen joystick (x right, y down; zero when untouched).
+  static vm.Vector2 get virtualJoystick => InputManager._singleton.virtualJoystick;
+
+  static final Map<String, LogicalKeyboardKey> _keyCache = {};
+  static const _keyAliases = {
+    'space': LogicalKeyboardKey.space, 'left': LogicalKeyboardKey.arrowLeft, 'right': LogicalKeyboardKey.arrowRight,
+    'up': LogicalKeyboardKey.arrowUp, 'down': LogicalKeyboardKey.arrowDown, 'enter': LogicalKeyboardKey.enter,
+    'return': LogicalKeyboardKey.enter, 'esc': LogicalKeyboardKey.escape, 'escape': LogicalKeyboardKey.escape,
+    'shift': LogicalKeyboardKey.shiftLeft, 'ctrl': LogicalKeyboardKey.controlLeft, 'control': LogicalKeyboardKey.controlLeft,
+    'alt': LogicalKeyboardKey.altLeft, 'tab': LogicalKeyboardKey.tab, 'backspace': LogicalKeyboardKey.backspace,
+  };
+
+  /// The key a name stands for, as scripts write it ("A", "Space", "Left",
+  /// "Enter", "Shift", ","), or null if there is no such key.
+  static LogicalKeyboardKey? keyNamed(String name) {
+    final k = name.trim().toLowerCase();
+    if (k.isEmpty) return null;
+    final cached = _keyCache[k];
+    if (cached != null) return cached;
+    var key = _keyAliases[k];
+    if (key == null) {
+      for (final candidate in LogicalKeyboardKey.knownLogicalKeys) {
+        if (candidate.keyLabel.toLowerCase() == k || (candidate.debugName?.toLowerCase() ?? '') == k) {
+          key = candidate;
+          break;
+        }
+      }
+    }
+    if (key != null) _keyCache[k] = key;
+    return key;
+  }
   static void setVirtualAction(dynamic action, bool pressed) => InputManager._singleton.setVirtualAction(action, pressed);
 
   static bool isKeyPressed(LogicalKeyboardKey key) => InputManager._singleton.isKeyPressed(key);
@@ -188,6 +220,8 @@ class InputManager {
   void setVirtualJoystick(vm.Vector2 axis) {
     _virtualJoystickAxis = axis;
   }
+
+  vm.Vector2 get virtualJoystick => _virtualJoystickAxis;
 
   void setVirtualAxis(vm.Vector2 axis) => setVirtualJoystick(axis);
 

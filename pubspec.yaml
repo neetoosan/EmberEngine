@@ -86,6 +86,8 @@ flutter:
     - assets/templates/pulse/
     - assets/templates/clash/
     - assets/templates/kindred/
+    - assets/templates/rush/
+    - assets/templates/rush/models/
     # Web / Android exports put the game package here (empty in the editor)
     - assets/game/
     - assets/branding/

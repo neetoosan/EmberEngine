@@ -103,9 +103,12 @@ complete 2D readiness, with a genre checklist. Part B covers 3D model import
   segment detail and an open tube shape.
 - **Fixes:** capped cylinders, and UI buttons that can be clicked in 3D games.
 
-Still open in 4.8: glTF import (the user's Blender generator will export
-`.glb`), textures, and a third-person controller. See Part B of
-engine-readiness.md.
+**Done 2026-11-12, with the Ember Rush template:** glTF/.glb import (meshes,
+hierarchy, materials) through the Model 3D component, made with models built
+in Blender by `tool/blender/rush_models.py`; fog culling in the renderer.
+
+Still open in 4.8: textures, animation, and a third-person controller. See
+Part B of engine-readiness.md.
 
 | # | Work | Size |
 |---|---|---|
@@ -116,7 +119,7 @@ engine-readiness.md.
 | 4.5 | **Audio mixer and music crossfade**, per-category volume in exported games (settings menu template). | S |
 | 4.6 | **Localization:** string tables per language and `tr("key")` in Ember Script. | M |
 | 4.7 | **Tilemap upgrades:** auto-tiling (rules for edges/corners), multiple tilesets per map. | M |
-| 4.8 | **3D:** glTF model import, textures on meshes, a third-person controller. Depth sorting stays limited until Flutter supports a GPU depth buffer on all targets (see earlier investigation). | L |
+| 4.8 | **3D:** glTF model import (meshes and materials ✅), textures on meshes, a third-person controller. Depth sorting stays limited until Flutter supports a GPU depth buffer on all targets (see earlier investigation). | L |
 | 4.9 | **AI assistant** (separate plan: [ai-assistant.md](ai-assistant.md)). | L |
 
 ## Phase 5: Commercial launch (after choosing the sales model)

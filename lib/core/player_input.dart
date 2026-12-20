@@ -113,6 +113,10 @@ class PlayerControls {
   vm.Vector2 get move {
     final keys = vm.Vector2((down('right') ? 1.0 : 0.0) - (down('left') ? 1.0 : 0.0), (down('down') ? 1.0 : 0.0) - (down('up') ? 1.0 : 0.0));
     if (keys.length2 > 0) return keys.length2 > 1 ? keys.normalized() : keys;
+    if (index == 0) {
+      final touch = _in.virtualJoystick; // the on-screen joystick
+      if (touch.length2 > 0.0025) return touch.clone();
+    }
     return _gp.connected(index) ? _gp.stick(index) : vm.Vector2.zero();
   }
 

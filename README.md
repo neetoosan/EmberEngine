@@ -26,6 +26,7 @@ The **Project Hub** opens first. Pick a starter template:
 
 | Template | What you get when you press Play |
 |---|---|
+| Ember Rush | An endless 3D night drive through a neon city: weave through traffic, near misses for points and nitro, boost crystals, road works, a chase camera, a garage with paint colours, best scores; the cars and the city are Blender models (glTF) |
 | Ember Arena | A first-person 3D wave shooter: exploding drones, strafing gunners and charging brutes come through four portals; blaster and scatter gun, health and ammo drops, endless waves, best wave and score, music |
 | Ember Kindred | Co-op for 1 to 4 players on one screen: lantern spirits hold a moonlit grove for ten waves and beat the Hollow; friends join at any time on keyboard halves or gamepads, the camera zooms to fit everyone, light bonds between spirits burn shadows, stay close to a fallen friend to revive them |
 | Ember Clash | A 1v1 fighting game: Kai against Ryn, best of three; jabs, kicks, low and air kicks, an orb (↓↘→ + jab) and a rising strike (→↓↘ + jab), guarding high and low, combos, CPU on three levels or 2 players on keyboard or gamepads |
@@ -85,6 +86,9 @@ New projects are saved to `Documents/EmberProjects/<Project Name>/`.
 While the game runs, keys go to the game:
 
 - **3D FPS**: `WASD` move, mouse look, click or `F` fire, `Space` jump, `Shift` sprint.
+- **Ember Rush**: `A`/`D` or the arrows steer, `Space` or `Shift` boosts (uses
+  nitro), `S` or `Down` brakes, `P` pauses. Gamepad: stick, `A` or right
+  trigger boost, `B` or left trigger brake. Phones: joystick, Boost, Brake.
 - **Ember Arena**: click the game to capture the mouse (`Esc` frees it).
   `WASD` move, mouse aims, click fires (hold for the blaster), `1`/`2` or `Q`
   switch weapon, `Space` jump, `Shift` sprint.
@@ -187,7 +191,7 @@ void onTriggerEnter(other) {
   stopped. `print(...)` goes to **Output** and the Console.
 - Edits to a script apply to the running game as soon as they are valid,
   keeping its variables' values.
-- The **Ember Kindred, Ember Clash, Ember Pulse, Ember Isles, Ember Spire, Ember Depths, Ember Bastion, Ember Nova, Ember Gems, Ember Solitaire, Ember Siege, Ember Legends, Ember Quest and Flappy Arcade** templates are written in
+- The **Ember Rush, Ember Kindred, Ember Clash, Ember Pulse, Ember Isles, Ember Spire, Ember Depths, Ember Bastion, Ember Nova, Ember Gems, Ember Solitaire, Ember Siege, Ember Legends, Ember Quest and Flappy Arcade** templates are written in
   Ember Script: open the Script workspace in a project made from one to read and
   change the hero, monsters, boss, pipes and so on. Their scenes show the prefab
   pattern: hidden "… Template" entities (loot, pipes, sword slash) copied with
@@ -378,6 +382,39 @@ worked example. Everything below can be used by any 3D game.
   for the stock FPS Player Controller; games with their own player script draw
   their own HUD.
 
+## 3D models (glTF, from Blender)
+
+**Model 3D** shows a glTF 2.0 model (`.glb`, or `.gltf` with its buffers), read
+in pure Dart so it works on Windows, the web and Android. Each object in the
+file becomes a child entity with the object's name, transform and a Mesh
+Renderer 3D, so scripts reach the parts: `self.child("Body").mesh.color = "#22D3EE"`.
+
+- **What is read:** meshes (triangles, strips, fans; normals, or flat ones
+  made from the faces), the node hierarchy (translation, rotation, scale or a
+  matrix), and materials: base colour, metallic, roughness, emissive (with
+  `KHR_materials_emissive_strength`) and alpha. Colours come out as they look
+  in Blender. Textures, skins and animations are not read yet.
+- **Saving:** only the file path is saved; the parts are rebuilt from the file
+  when a scene loads and for every `spawn` copy (each copy has its own
+  materials). Changing `self.model.path` from a script swaps the model.
+  Exported games include the files and load them before the first scene.
+- **From Blender:** export glTF Binary with *+Y Up* and *Custom Properties*
+  on. Model in metres with the front facing Blender's +Y (Ember's -Z) and the
+  origin on the ground. Keep each part to one material.
+  - An object name ending in `-ground` is drawn as ground (under everything
+    else, like a plane): roads, floors, markings.
+  - A custom property `depthBias` nudges draw order (glowing strips on walls).
+  - `-noimp` leaves an object out.
+- **Script:** `self.model.loaded`, `self.model.size` (a Vec3), `self.model.path`.
+  `self.scale` takes a number or a `vec3` on 3D entities.
+- **Ember Rush's models** come from `tool/blender/rush_models.py`:
+  `blender --background --factory-startup --python tool/blender/rush_models.py -- assets/templates/rush/models`
+  builds five cars, a road piece, five buildings, a billboard, a street lamp,
+  road works and a boost crystal (16 to 434 triangles each) and exports them.
+  Add `--preview sheet.png` to render them in Blender.
+- **Renderer:** meshes hidden in thick fog (Environment 3D fog at full
+  strength) are skipped, so a long street costs only what is near.
+
 ## Visual novels (Story Player)
 
 Put a **Story Player** component on an entity and point it at a `.story` file
@@ -531,6 +568,25 @@ and the Android SDK.
   - Back up the key and its password. Every update of the game must be signed
     with the same key.
 
+### Phones and tablets: orientation and touch controls
+
+Each project chooses, in the new-project dialog and later in **Project
+Settings → Phones and tablets**:
+
+- **Orientation:** *Landscape* (either way up on its side), *Portrait* or
+  *Auto-rotate*. Android and web exports lock to it, and the game runs full
+  screen without the status bar. Projects made before this setting use the
+  shape of their first camera.
+- **On-screen controls:** none (for games played by tapping and dragging, like
+  Ember Nova, Pulse or Gems), a joystick, and up to four buttons. Each button
+  holds a key (`F`, `Space`, `Shift`...) or an engine action (`action:jump`)
+  while a finger is on it. The joystick drives `Input.move` and player 1's
+  movement; tick *The joystick also presses W A S D* for scripts that read
+  keys. A preview shows the layout on a phone. Every template comes with its
+  own layout (Nova: just Bomb; Clash: joystick + Jab, Kick, Guard). The
+  controls hide while a keyboard or gamepad is used and come back on the next
+  touch. On desktop, `F1` shows them for testing.
+
 ### Running the player directly
 
 ```sh
@@ -547,10 +603,11 @@ flutter test
 
 ## Current limitations
 
-- 3D is basic: primitive meshes drawn by a CPU rasterizer on a Flutter `Canvas`,
+- 3D is basic: meshes drawn by a CPU rasterizer on a Flutter `Canvas`,
   depth-sorted (no depth buffer, no shadows, no textures). It suits low-poly
   scenes of a few thousand triangles (Ember Arena's busiest waves are about 4,500).
-- No 3D model (glTF/OBJ) import yet; 2D images and sounds can be imported.
+- 3D models: glTF meshes and materials only (no textures, skins or
+  animations yet), no OBJ or FBX. Ember Rush draws about 3,500 triangles per frame.
 - Export targets are Windows (.exe, installer, MSIX), web and Android (APK,
   signed app bundle); macOS, Linux and iOS export are not available yet.
 - Stories can't be translated yet (one language per `.story` file), and text

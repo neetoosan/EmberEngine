@@ -5,6 +5,7 @@ import 'android_signing.dart';
 import 'game_icons.dart';
 import 'project_manifest.dart';
 import 'project_package.dart';
+import '../../core/touch_layout.dart';
 import 'windows_branding.dart';
 import 'zip_writer.dart';
 
@@ -340,6 +341,11 @@ class GameExporter {
         m['name'] = title;
         m['short_name'] = title.length > 12 ? title.substring(0, 12).trim() : title;
         m['description'] = '$title (made with Ember Engine)';
+        m['orientation'] = switch (project.orientation) {
+          GameOrientation.landscape => 'landscape',
+          GameOrientation.portrait => 'portrait',
+          GameOrientation.auto => 'any',
+        };
         await manifest.writeAsString(const JsonEncoder.withIndent('  ').convert(m));
       } catch (_) {} // a hand-edited manifest is left as it is
     }
@@ -438,7 +444,15 @@ class GameExporter {
   static Map<String, String> androidEnvironment(EmberProject project, {AndroidSigningKey? key, String? password}) => {
         'EMBER_APP_ID': project.game.appId.isNotEmpty ? project.game.appId : androidAppId(project.gameTitle),
         'EMBER_APP_NAME': project.gameTitle,
+        'EMBER_ORIENTATION': androidOrientation(project.orientation),
         if (key != null && password != null) ...AndroidSigning.gradleEnvironment(key, password),
+      };
+
+  /// The AndroidManifest screenOrientation for [o] (either way up on its side, or upright).
+  static String androidOrientation(GameOrientation o) => switch (o) {
+        GameOrientation.landscape => 'sensorLandscape',
+        GameOrientation.portrait => 'sensorPortrait',
+        GameOrientation.auto => 'unspecified',
       };
 
   /// Android needs three version numbers (x.y.z).

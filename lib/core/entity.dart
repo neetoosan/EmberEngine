@@ -34,6 +34,11 @@ class EmberEntity with ChangeNotifier {
   int layer;
   final Set<String> tags;
 
+  /// Made at run time from something else (the parts of a Model 3D): not
+  /// saved with the scene and not copied by [clone], since the owner makes
+  /// them again.
+  bool generated = false;
+
   EmberEntity? _parent;
   EmberScene? _scene;
   final List<EmberEntity> _children = [];
@@ -280,7 +285,7 @@ class EmberEntity with ChangeNotifier {
                 'data': c.toJson(),
               })
           .toList(),
-      'children': _children.map((child) => child.toJson()).toList(),
+      'children': [for (final child in _children) if (!child.generated) child.toJson()],
     };
   }
 
@@ -328,7 +333,7 @@ class EmberEntity with ChangeNotifier {
     }
 
     for (final child in _children) {
-      copy.addChild(child.clone());
+      if (!child.generated) copy.addChild(child.clone()); // generated parts were remade by the copied components
     }
 
     return copy;

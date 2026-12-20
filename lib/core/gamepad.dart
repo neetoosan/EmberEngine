@@ -54,10 +54,15 @@ class GamepadInput {
     return pads[player];
   }
 
+  /// Goes up whenever a button on a real gamepad is pressed (the game player
+  /// hides the on-screen controls then).
+  final ValueNotifier<int> activity = ValueNotifier(0);
+
   void _onEvent(NormalizedGamepadEvent e) {
     final p = _padById(e.gamepadId);
     final b = e.button;
     if (b != null) {
+      if (e.value > 0.5) activity.value++;
       _set(p, b, e.value > 0.5);
     } else if (e.axis != null) {
       p.axes[e.axis!] = e.value;

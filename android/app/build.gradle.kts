@@ -25,6 +25,8 @@ android {
         // so several exported games can be installed side by side.
         applicationId = System.getenv("EMBER_APP_ID") ?: "com.emberengine.ember_engine"
         manifestPlaceholders["emberAppName"] = System.getenv("EMBER_APP_NAME") ?: "Ember Engine"
+        // The game's screen orientation (sensorLandscape, sensorPortrait or unspecified)
+        manifestPlaceholders["emberOrientation"] = System.getenv("EMBER_ORIENTATION") ?: "unspecified"
         // A game's own icon comes from an extra resource folder as mipmap/ember_game_icon
         manifestPlaceholders["emberIcon"] = if (emberIconRes != null) "@mipmap/ember_game_icon" else "@mipmap/ic_launcher"
         // You can update the following values to match your application needs.

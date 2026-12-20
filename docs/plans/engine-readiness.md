@@ -36,6 +36,13 @@ comes from `flutter test tool/painted/paint_art_test.dart`. Today:
 | Local co-op | ✅ Ember Kindred (1-4 players, drop-in, shared camera that zooms to fit, keyboard halves and pads) | split screen |
 | Online multiplayer | ❌ | networking (needs a server decision) |
 
+3D samples so far (Part B below covers model import):
+
+| Genre (3D) | Status | Missing |
+|---|---|---|
+| First-person shooter | ✅ Ember Arena (primitives) | imported models, textures |
+| Endless racer | ✅ Ember Rush (Blender cars and city as .glb, endless street, traffic, near misses, nitro, chase camera) | textures, engine sound, road shapes (curves, junctions) |
+
 ## Part A: complete 2D readiness
 
 ### A1. Input and workflow (biggest everyday friction first)
@@ -43,6 +50,7 @@ comes from `flutter test tool/painted/paint_art_test.dart`. Today:
 | # | Work | Done when |
 |---|---|---|
 | A1.1 | **Gamepad** (4.4) ✅: Xbox/PlayStation/generic pads (the `gamepads` package) on Windows, Android, web, macOS and Linux; pad 1 drives `Input.move` / `Input.action`; `Input.player(n)` (keyboard half + pad) and `Input.pad(n)`; motion inputs. Still to do: remapping in a settings screen, rumble. | Templates that use `Input.move` / `Input.action` play on a pad; 2-player tests pass. |
+| A1.5 | **Phones and tablets** ✅: per-project orientation (landscape / portrait / auto, locked in Android and web exports, full screen) and per-game touch controls (none, joystick, up to 4 buttons that hold keys or actions; edited with a preview in Project Settings; every template has its own layout). | A template exported to Android opens in landscape with only the controls it uses. |
 | A1.2 | **Drag-and-drop import + sprite-sheet slicer** (4.2): drop PNG/WAV/OGG/MP3 onto the editor; slice by grid or auto-detect. | Import a sheet and use its frames in under a minute. |
 | A1.3 | **Animation editor** (4.3): pick frames, set FPS and loop, preview; writes Sprite Animator clips. | Clips made without editing JSON. |
 | A1.4 | **Prefabs as files** (4.1): `.prefab` assets, edit once and every copy updates; `spawn("Crate")` loads them. | Templates use prefab files instead of hidden entities. |
@@ -114,12 +122,12 @@ ideas: LOD naming, material remap by name, import presets.
 
 | # | Work | Done when |
 |---|---|---|
-| B1.1 | **glTF/.glb reader** in Dart. It reads the JSON, binary buffers and accessors, every mesh primitive (positions, normals, indices, vertex colours), and nodes with position/rotation/scale and parenting. | Reads glTF sample models from Khronos, Kenney, Quaternius and Blender exports without errors. |
-| B1.2 | **Materials:** base colour, metallic/roughness, emissive (including `KHR_materials_emissive_strength`), and transparency. These map to Ember's `Material3D` (colour, glow, opacity). | A Blender material's colour and glow look the same in Ember. |
-| B1.3 | **Model assets that save and export:** `MeshRenderer3D` refers to `model.glb#MeshName` instead of keeping the mesh only in memory, so scenes save, reload and export. | Export a game with a model, run it on Windows and web. |
-| B1.4 | **Import as a prefab:** a model becomes an entity tree, one child per Blender object, keeping the names. It can be placed in scenes and spawned with `spawn("Robot")`. | Drag a `.glb` into the editor; it appears and can be moved, scaled and saved. |
+| B1.1 | **glTF/.glb reader** in Dart ✅ (`lib/subsystems/three_d/gltf.dart`): JSON and binary chunks, buffers (GLB, data URIs, files next to a `.gltf`), accessors of every component type, triangle lists, strips and fans, normals (or flat ones), and nodes with TRS or a matrix. Vertex colours are not used yet. Tested on Blender 5.2 exports and a hand-written `.gltf`; Khronos, Kenney and Quaternius samples still to try. | Reads glTF sample models from Khronos, Kenney, Quaternius and Blender exports without errors. |
+| B1.2 | **Materials** ✅: base colour (linear to sRGB), metallic/roughness, emissive with `KHR_materials_emissive_strength`, and alpha, mapped to `Material3D` (colour, glow, opacity). | A Blender material's colour and glow look the same in Ember. |
+| B1.3 | **Model assets that save and export** ✅: the **Model 3D** component saves only the file path (and optionally one object); its parts are rebuilt on load and for `spawn` copies. Exported games carry the files and load them before the first scene. | Export a game with a model, run it on Windows and web. (Web ✅ with Ember Rush; Windows waits for the Visual Studio repair.) |
+| B1.4 | **Import as a prefab:** a model becomes an entity tree, one child per Blender object, keeping the names ✅. It can be placed in scenes (Add Component → Model 3D) and spawned with `spawn(...)` ✅. Dragging a `.glb` into the editor is still to do. | Drag a `.glb` into the editor; it appears and can be moved, scaled and saved. |
 | B1.5 | **Sidecar `model.glb.import`** (Godot's idea): scale, axis fix, which parts to import. Automatic re-import when the file changes on disk. | Re-exporting from Blender updates every scene that uses the model. |
-| B1.6 | **Name hints** (Godot, plus Ember extras): `-col`, `-colonly`, `-convcolonly` (box), `-rigid`, `-trigger`, `-noimp`, `-emit` (glow), `_LOD0`/`_LOD1` (Unity). | A Blender object named `Crate-col` arrives with a working collider. |
+| B1.6 | **Name hints** (Godot, plus Ember extras): `-noimp` ✅, `-ground` ✅ (drawn as ground), custom property `depthBias` ✅. Still to do: `-col`, `-colonly`, `-convcolonly` (box), `-rigid`, `-trigger`, `-emit` (glow), `_LOD0`/`_LOD1` (Unity). | A Blender object named `Crate-col` arrives with a working collider. |
 | B1.7 | **Budget and Doctor:** triangle count shown on import. The Doctor warns about models that are too heavy for the CPU renderer, or that use features it can't show yet (textures, skinning). | Clear warnings instead of silent slowdowns. |
 
 ### B2. Textures
@@ -144,7 +152,7 @@ ideas: LOD naming, material remap by name, import presets.
 | # | Work |
 |---|---|
 | B4.1 | **OBJ (+ MTL):** simple, very common for props. |
-| B4.2 | **`.blend` and FBX via conversion** (desktop editor only): run Blender in the background to convert to glTF, the same thing Godot does. No native FBX reader (the format is closed). |
+| B4.2 | **`.blend` and FBX via conversion** (desktop editor only): run Blender in the background to convert to glTF, the same thing Godot does. No native FBX reader (the format is closed). Running Blender headless from a script already works: `tool/blender/rush_models.py` builds and exports Ember Rush's models. |
 | B4.3 | **Material remap by name** (Unity): name a material `Metal` in Blender and it uses the project's Metal material. |
 | B4.4 | **Import presets** and a **post-import Ember Script hook** (`onImport(model)`) for automatic fixes. |
 | B4.5 | **Runtime loading:** games can load `.glb` files while running (mods, user content). |

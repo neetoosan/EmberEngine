@@ -8,9 +8,12 @@ import '../hub/project_manifest.dart';
 import '../hub/project_storage.dart';
 import '../hub/windows_msix.dart';
 import '../theme/ember_theme.dart';
+import '../../core/touch_layout.dart';
+import 'touch_controls_editor.dart';
 
 /// Project Settings: how the exported game presents itself (name, version,
-/// build number, publisher, Android app id, MSIX identity, icon). Returns true when saved.
+/// build number, publisher, Android app id, MSIX identity, icon) and how it
+/// plays on phones (orientation, on-screen controls). Returns true when saved.
 class ProjectSettingsDialog extends StatefulWidget {
   final EmberProject project;
   const ProjectSettingsDialog({super.key, required this.project});
@@ -25,6 +28,8 @@ class ProjectSettingsDialog extends StatefulWidget {
 class _ProjectSettingsDialogState extends State<ProjectSettingsDialog> {
   late final TextEditingController _name, _version, _build, _publisher, _appId, _msixName, _msixPublisher;
   late String _iconPath;
+  late GameOrientation _orientation;
+  late final TouchLayout _touch;
   Uint8List? _iconPreview;
   String? _iconWarning;
 
@@ -41,6 +46,8 @@ class _ProjectSettingsDialogState extends State<ProjectSettingsDialog> {
     _msixName = TextEditingController(text: p.game.msixName);
     _msixPublisher = TextEditingController(text: p.game.msixPublisher);
     _iconPath = p.game.iconPath;
+    _orientation = p.orientation;
+    _touch = p.game.touchLayout.copy();
     for (final c in [_name, _version, _build, _publisher, _appId, _msixName, _msixPublisher]) {
       c.addListener(() => setState(() {}));
     }
@@ -112,7 +119,7 @@ class _ProjectSettingsDialogState extends State<ProjectSettingsDialog> {
     return v.isEmpty || GameSettings.isValidMsixPublisher(v) ? null : 'Starts with CN=, e.g. CN=My Studio';
   }
 
-  bool get _valid => _versionError == null && _buildError == null && _appIdError == null && _msixNameError == null && _msixPublisherError == null;
+  bool get _valid => TouchControlsEditor.isValid(_touch) && _versionError == null && _buildError == null && _appIdError == null && _msixNameError == null && _msixPublisherError == null;
 
   void _save() {
     p.game
@@ -122,7 +129,9 @@ class _ProjectSettingsDialogState extends State<ProjectSettingsDialog> {
       ..appId = _appId.text.trim()
       ..msixName = _msixName.text.trim()
       ..msixPublisher = _msixPublisher.text.trim()
-      ..iconPath = _iconPath;
+      ..iconPath = _iconPath
+      ..orientation = _orientation.name
+      ..touch = _touch;
     p.version = _version.text.trim();
     Navigator.of(context).pop(true);
   }
@@ -233,6 +242,32 @@ class _ProjectSettingsDialogState extends State<ProjectSettingsDialog> {
                           error: _msixPublisherError)),
                 ],
               ),
+              const SizedBox(height: 10),
+              const Text('Phones and tablets', style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 6),
+              SegmentedButton<GameOrientation>(
+                key: const ValueKey('settings-orientation'),
+                segments: [
+                  for (final o in GameOrientation.values)
+                    ButtonSegment(
+                      value: o,
+                      label: Text(o.label, style: const TextStyle(fontSize: 12)),
+                      icon: Icon(switch (o) {
+                        GameOrientation.landscape => Icons.stay_current_landscape_rounded,
+                        GameOrientation.portrait => Icons.stay_current_portrait_rounded,
+                        GameOrientation.auto => Icons.screen_rotation_rounded,
+                      }, size: 16),
+                    ),
+                ],
+                selected: {_orientation},
+                showSelectedIcon: false,
+                onSelectionChanged: (v) => setState(() => _orientation = v.first),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: 4, bottom: 10),
+                child: Text(_orientation.help, style: const TextStyle(color: Colors.white54, fontSize: 11)),
+              ),
+              TouchControlsEditor(layout: _touch, orientation: _orientation, onChanged: () => setState(() {})),
             ],
           ),
         ),

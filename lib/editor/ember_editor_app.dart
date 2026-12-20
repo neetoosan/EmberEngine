@@ -13,6 +13,7 @@ import 'hub/project_storage.dart';
 import 'panels/export_dialog.dart';
 import 'panels/project_settings_dialog.dart';
 import 'mobile/virtual_joystick.dart';
+import '../core/touch_layout.dart';
 import 'panels/bottom_drawer.dart';
 import 'panels/command_palette.dart';
 import 'panels/doctor_panel.dart';
@@ -662,7 +663,9 @@ class _EmberEditorAppState extends State<EmberEditorApp> {
                             child: Stack(
                               children: [
                                 Positioned.fill(child: ViewportContainer(engine: _engine)),
-                                if (_showVirtualJoystick) const Positioned.fill(child: VirtualJoystickOverlay(isVisible: true)),
+                                // The game's own touch controls, to try them while playing
+                                if (_showVirtualJoystick)
+                                  Positioned.fill(child: TouchControlsOverlay(layout: _currentProject?.game.touchLayout ?? TouchLayout.classic())),
                               ],
                             ),
                           ),

@@ -100,6 +100,10 @@ class MeshRenderer3DComponent extends EmberComponent {
   /// a small bias to stay in front of it.
   double depthBias = 0;
 
+  /// Drawn as part of the ground, like a plane: before (under) everything
+  /// that is not ground, in scene order. For roads, floors and decals on them.
+  bool ground = false;
+
   // Hit flash (not saved): blends the mesh toward [flashColor] for a moment
   Color flashColor = const Color(0xFFFFFFFF);
   double _flashTime = 0, _flashLength = 0;
@@ -240,6 +244,17 @@ class MeshRenderer3DComponent extends EmberComponent {
           tooltip: 'Positive keeps a thin surface (trim, decal, portal) drawn in front of what it sits on',
         ),
         InspectableProperty<bool>(
+          name: 'ground',
+          label: 'Draw As Ground',
+          type: InspectableType.boolean,
+          getter: () => ground,
+          setter: (val) {
+            ground = val;
+            notifyListeners();
+          },
+          tooltip: 'Painted under everything else, like a plane (roads, floors, markings)',
+        ),
+        InspectableProperty<bool>(
           name: 'castShadows',
           label: 'Cast Shadows',
           type: InspectableType.boolean,
@@ -256,6 +271,7 @@ class MeshRenderer3DComponent extends EmberComponent {
       'castShadows': _castShadows,
       'receiveShadows': _receiveShadows,
       if (depthBias != 0) 'depthBias': depthBias,
+      if (ground) 'ground': true,
       if (_segments != defaultSegments) 'segments': _segments,
     };
   }
@@ -273,6 +289,7 @@ class MeshRenderer3DComponent extends EmberComponent {
     _castShadows = json['castShadows'] as bool? ?? true;
     _receiveShadows = json['receiveShadows'] as bool? ?? true;
     depthBias = (json['depthBias'] as num?)?.toDouble() ?? 0;
+    ground = json['ground'] as bool? ?? false;
     _segments = ((json['segments'] as num?)?.toInt() ?? defaultSegments).clamp(3, 64);
     _rebuildMesh();
     notifyListeners();
@@ -287,7 +304,9 @@ class MeshRenderer3DComponent extends EmberComponent {
       castShadows: _castShadows,
       receiveShadows: _receiveShadows,
       segments: _segments,
-    )..depthBias = depthBias;
+    )
+      ..depthBias = depthBias
+      ..ground = ground;
   }
 }
 

@@ -158,10 +158,15 @@ class Renderer3D {
         stats.culledObjects++;
         continue;
       }
+      // Wholly inside thick fog: it would only be drawn in the fog colour
+      if (fogOn && fogMax >= 0.99 && _beyond(mesh.bounds, worldMatrix, camX, camY, camZ, env.fogEnd)) {
+        stats.culledObjects++;
+        continue;
+      }
 
       final mat = mr.material;
       final wire = wireframeOverride || mat.wireframe;
-      final isFloor = mr.primitiveType == MeshPrimitiveType.plane;
+      final isFloor = mr.ground || mr.primitiveType == MeshPrimitiveType.plane;
       final bias = mr.depthBias;
       final smooth = mesh.smoothShading;
       final m = worldMatrix.storage, p = mvpMatrix.storage;
@@ -353,6 +358,18 @@ class Renderer3D {
       _renderSelectionHighlight(canvas, engine.selectedEntity, viewProjMatrix, size);
     }
     canvas.restore();
+  }
+
+  /// True when every point of [b] (moved by [world]) is farther than [distance] from the camera.
+  static bool _beyond(AABB3D b, Matrix4 world, double cx, double cy, double cz, double distance) {
+    final m = world.storage;
+    final c = b.center;
+    final x = m[0] * c.x + m[4] * c.y + m[8] * c.z + m[12] - cx;
+    final y = m[1] * c.x + m[5] * c.y + m[9] * c.z + m[13] - cy;
+    final z = m[2] * c.x + m[6] * c.y + m[10] * c.z + m[14] - cz;
+    final scale = math.sqrt(math.max(m[0] * m[0] + m[1] * m[1] + m[2] * m[2], math.max(m[4] * m[4] + m[5] * m[5] + m[6] * m[6], m[8] * m[8] + m[9] * m[9] + m[10] * m[10])));
+    final reach = distance + b.radius * scale;
+    return x * x + y * y + z * z > reach * reach;
   }
 
   /// Particles as dots that shrink with distance ([focal] = projection y scale).
