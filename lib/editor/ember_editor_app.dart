@@ -14,6 +14,8 @@ import 'panels/export_dialog.dart';
 import 'panels/project_settings_dialog.dart';
 import 'mobile/virtual_joystick.dart';
 import '../core/touch_layout.dart';
+import '../logic/logic_files.dart';
+import '../logic/logic_trace.dart';
 import 'panels/bottom_drawer.dart';
 import 'panels/command_palette.dart';
 import 'panels/doctor_panel.dart';
@@ -84,6 +86,7 @@ class _EmberEditorAppState extends State<EmberEditorApp> {
     _lifecycle = AppLifecycleListener(onExitRequested: _onExitRequested);
     ProjectSession.instance.addListener(_onSessionChanged);
     registerAllSubsystems();
+    LogicTrace.instance.enabled = true; // rows light up while playing in the editor
     Input.bindHardwareKeyboard();
     _currentProject = widget.initialProject;
     _screenMode = widget.startInLauncher && widget.initialProject == null ? EditorScreenMode.launcher : EditorScreenMode.editor;
@@ -93,6 +96,7 @@ class _EmberEditorAppState extends State<EmberEditorApp> {
     EditorHistory.instance.addListener(_onHistoryChanged);
     if (_currentProject != null) {
       EmberScripts.instance.loadAll(_currentProject!.scripts);
+      LogicFiles.syncAll(_currentProject!);
       ProjectSession.instance.begin(_currentProject!, content: _currentContent);
       final project = _currentProject!;
       if (ProjectStorage.hasDiskLocation(project)) WidgetsBinding.instance.addPostFrameCallback((_) => _offerRecovery(project));
@@ -306,6 +310,7 @@ class _EmberEditorAppState extends State<EmberEditorApp> {
     }
     ProjectSession.applyContent(project, copy.content);
     EmberScripts.instance.loadAll(project.scripts);
+    LogicFiles.syncAll(project);
     final name = project.scenes.containsKey(_editingSceneName) ? _editingSceneName! : project.defaultSceneName;
     setState(() => _editingSceneName = name);
     _engine.loadScene(EmberScene.fromJson(project.scenes[name]!.toJson()));
@@ -498,6 +503,7 @@ class _EmberEditorAppState extends State<EmberEditorApp> {
     SaveData.instance.open('${project.name} (editor)');
     // Before the scene loads, so its Script Components find their .ember scripts
     EmberScripts.instance.loadAll(project.scripts);
+    LogicFiles.syncAll(project);
     _engine.sceneLibrary = _sceneLibrary;
     setState(() {
       _currentProject = project;
