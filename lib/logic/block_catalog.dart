@@ -1,0 +1,314 @@
+/// Every block Logic rows (and later graphs) can use, defined once: a label
+/// with typed slots and the Ember Script it turns into.
+library;
+
+import '../core/entity.dart';
+import '../core/transform2d.dart';
+import '../scripting/api.dart';
+import '../scripting/script_library.dart';
+
+enum BlockKind { event, condition, action, value, flow }
+
+enum SlotType {
+  number,
+  text,
+  flag,
+  color,
+  key,
+  action,
+  sound,
+  animationClip,
+  tag,
+  entityFilter,
+  entityName,
+  spawnTemplate,
+  gameValue,
+  logicValue,
+
+  /// A game value or a logic value: `{'game': name}` or `{'logic': name}`.
+  valueRef,
+
+  /// `self` or `other`.
+  who,
+
+  /// One of [SlotDef.choices], written into the code as is.
+  choice,
+  expression,
+  code,
+}
+
+class SlotDef {
+  final String name;
+  final SlotType type;
+  final Object? defaultValue;
+
+  /// For [SlotType.choice]: the allowed values.
+  final List<String> choices;
+
+  const SlotDef(this.name, this.type, [this.defaultValue, this.choices = const []]);
+}
+
+class BlockDef {
+  final String id;
+  final BlockKind kind;
+  final String category;
+  final String icon;
+
+  /// What the user reads, with `{slot}` placeholders.
+  final String label;
+
+  /// The Ember Script it becomes, with `{slot}` placeholders. For events: the
+  /// guard condition ('' = always).
+  final String code;
+  final List<SlotDef> slots;
+
+  /// Events only: the callback the row lives in, e.g. `onUpdate(dt)`.
+  final String? callback;
+
+  /// Component class names the object must have.
+  final List<String> requires;
+  final bool twoDOnly;
+
+  /// Uses `dt`, so it only works in rows that run every frame.
+  final bool needsDt;
+
+  /// Made from an Ember Script reference entry (not hand-written).
+  final bool auto;
+
+  const BlockDef({
+    required this.id,
+    required this.kind,
+    required this.category,
+    required this.icon,
+    required this.label,
+    required this.code,
+    this.slots = const [],
+    this.callback,
+    this.requires = const [],
+    this.twoDOnly = false,
+    this.needsDt = false,
+    this.auto = false,
+  });
+
+  SlotDef? slot(String name) {
+    for (final s in slots) {
+      if (s.name == name) return s;
+    }
+    return null;
+  }
+
+  /// Runs in a callback with `dt` (every frame / key / click rows).
+  bool get isFrameEvent => kind == BlockKind.event && callback == 'onUpdate(dt)';
+}
+
+const _ops = ['==', '!=', '<', '<=', '>', '>='];
+const _who = SlotDef('who', SlotType.who, 'self', ['self', 'other']);
+
+const List<BlockDef> _friendly = [
+  // --- Events
+  BlockDef(id: 'event.start', kind: BlockKind.event, category: 'Events', icon: '⚡', label: 'When the game starts', code: '', callback: 'onStart()'),
+  BlockDef(id: 'event.frame', kind: BlockKind.event, category: 'Events', icon: '⚡', label: 'Every frame', code: '', callback: 'onUpdate(dt)'),
+  BlockDef(
+      id: 'event.every', kind: BlockKind.event, category: 'Events', icon: '⏱', label: 'Every {seconds} seconds', code: '',
+      slots: [SlotDef('seconds', SlotType.number, 1)], callback: 'onUpdate(dt)'),
+  BlockDef(
+      id: 'event.action', kind: BlockKind.event, category: 'Events', icon: '⚡', label: 'When {action} is pressed',
+      code: 'Input.actionPressed({action})', slots: [SlotDef('action', SlotType.action, 'jump')], callback: 'onUpdate(dt)'),
+  BlockDef(
+      id: 'event.key', kind: BlockKind.event, category: 'Events', icon: '⌨', label: 'When key {key} is pressed',
+      code: 'Input.pressed({key})', slots: [SlotDef('key', SlotType.key, 'Space')], callback: 'onUpdate(dt)'),
+  BlockDef(
+      id: 'event.click', kind: BlockKind.event, category: 'Events', icon: '👆', label: 'When the screen is clicked or tapped',
+      code: 'Input.click', callback: 'onUpdate(dt)'),
+  BlockDef(
+      id: 'event.touched', kind: BlockKind.event, category: 'Events', icon: '⚡', label: 'When touched by {who}', code: '{who}',
+      slots: [SlotDef('who', SlotType.entityFilter, {'kind': 'tag', 'value': 'player'})], callback: 'onTriggerEnter(other)', twoDOnly: true),
+  BlockDef(
+      id: 'event.reaches', kind: BlockKind.event, category: 'Events', icon: '⚡', label: 'When {value} reaches {target}',
+      code: '{value} >= {target}',
+      slots: [SlotDef('value', SlotType.valueRef, {'logic': 'score'}), SlotDef('target', SlotType.expression, 10)],
+      callback: 'onUpdate(dt)'),
+  BlockDef(id: 'event.damaged', kind: BlockKind.event, category: 'Events', icon: '💥', label: 'When damaged', code: '', callback: 'onDamaged(amount, source)'),
+  BlockDef(id: 'event.dies', kind: BlockKind.event, category: 'Events', icon: '💀', label: 'When it dies', code: '', callback: 'onDeath(killer)'),
+  BlockDef(
+      id: 'event.button', kind: BlockKind.event, category: 'Events', icon: '🔘', label: 'When UI button {name} is pressed',
+      code: 'action == {name}', slots: [SlotDef('name', SlotType.text, 'start')], callback: 'onUIAction(action)'),
+
+  // --- Conditions
+  BlockDef(
+      id: 'cond.compare', kind: BlockKind.condition, category: 'Conditions', icon: '?', label: '{a} {op} {b}', code: '{a} {op} {b}',
+      slots: [SlotDef('a', SlotType.expression, {'logic': 'score'}), SlotDef('op', SlotType.choice, '>=', _ops), SlotDef('b', SlotType.expression, 10)]),
+  BlockDef(
+      id: 'cond.chance', kind: BlockKind.condition, category: 'Conditions', icon: '🎲', label: '{percent}% chance',
+      code: 'chance({percent} / 100)', slots: [SlotDef('percent', SlotType.number, 50)]),
+  BlockDef(
+      id: 'cond.tagged', kind: BlockKind.condition, category: 'Conditions', icon: '🏷', label: '{who} has tag {tag}',
+      code: '{who}.hasTag({tag})', slots: [_who, SlotDef('tag', SlotType.tag, 'player')]),
+  BlockDef(
+      id: 'cond.grounded', kind: BlockKind.condition, category: 'Conditions', icon: '⏚', label: 'Is on the ground',
+      code: 'self.controller.grounded', requires: ['CharacterController2DComponent'], twoDOnly: true),
+
+  // --- Actions: values
+  BlockDef(
+      id: 'act.set', kind: BlockKind.action, category: 'Values', icon: '=', label: 'Set {target} to {value}', code: '{target} = {value};',
+      slots: [SlotDef('target', SlotType.valueRef, {'logic': 'score'}), SlotDef('value', SlotType.expression, 0)]),
+  BlockDef(
+      id: 'act.add', kind: BlockKind.action, category: 'Values', icon: '+', label: 'Add {amount} to {target}', code: '{target} += {amount};',
+      slots: [SlotDef('amount', SlotType.expression, 1), SlotDef('target', SlotType.valueRef, {'logic': 'score'})]),
+  BlockDef(
+      id: 'act.addPerSecond', kind: BlockKind.action, category: 'Values', icon: '+', label: 'Change {target} by {amount} per second',
+      code: '{target} += {amount} * dt;',
+      slots: [SlotDef('target', SlotType.valueRef, {'logic': 'score'}), SlotDef('amount', SlotType.expression, 1)], needsDt: true),
+
+  // --- Actions: movement
+  BlockDef(
+      id: 'act.move', kind: BlockKind.action, category: 'Movement', icon: '→', label: 'Move {x}, {y} pixels per second',
+      code: 'self.x += {x} * dt; self.y += {y} * dt;',
+      slots: [SlotDef('x', SlotType.expression, 100), SlotDef('y', SlotType.expression, 0)], needsDt: true),
+  BlockDef(
+      id: 'act.setPos', kind: BlockKind.action, category: 'Movement', icon: '⌖', label: 'Set position to {x}, {y}',
+      code: 'self.x = {x}; self.y = {y};', slots: [SlotDef('x', SlotType.expression, 0), SlotDef('y', SlotType.expression, 0)]),
+
+  // --- Actions: look and sound
+  BlockDef(
+      id: 'act.text', kind: BlockKind.action, category: 'Look and sound', icon: 'T', label: 'Set text of {entityName} to {text}',
+      code: 'setText({entityName}, {text});',
+      slots: [SlotDef('entityName', SlotType.entityName, 'ScoreText'), SlotDef('text', SlotType.expression, {'text': 'Hello'})]),
+  BlockDef(
+      id: 'act.sound', kind: BlockKind.action, category: 'Look and sound', icon: '♪', label: 'Play sound {sound} at volume {volume}',
+      code: 'playSound({sound}, volume: {volume});',
+      slots: [SlotDef('sound', SlotType.sound, 'coin'), SlotDef('volume', SlotType.number, 1)]),
+  BlockDef(
+      id: 'act.anim', kind: BlockKind.action, category: 'Look and sound', icon: '▶', label: 'Play animation {clip}',
+      code: 'self.animator.play({clip});', slots: [SlotDef('clip', SlotType.animationClip, 'idle')], requires: ['SpriteAnimatorComponent']),
+
+  // --- Actions: objects and game flow
+  BlockDef(
+      id: 'act.spawn', kind: BlockKind.action, category: 'Objects', icon: '✚', label: 'Spawn {template} at {x}, {y}',
+      code: 'spawn({template}, vec({x}, {y}));',
+      slots: [SlotDef('template', SlotType.spawnTemplate, 'Bullet'), SlotDef('x', SlotType.expression, 0), SlotDef('y', SlotType.expression, 0)]),
+  BlockDef(id: 'act.destroy', kind: BlockKind.action, category: 'Objects', icon: '✕', label: 'Destroy {who}', code: 'destroy({who});', slots: [_who]),
+  BlockDef(id: 'act.restart', kind: BlockKind.action, category: 'Game flow', icon: '↺', label: 'Restart the game', code: 'restart();'),
+  BlockDef(
+      id: 'act.level', kind: BlockKind.action, category: 'Game flow', icon: '🚪', label: 'Go to level {level}', code: 'loadLevel({level});',
+      slots: [SlotDef('level', SlotType.text, 'Level 2')]),
+  BlockDef(
+      id: 'act.save', kind: BlockKind.action, category: 'Game flow', icon: '💾', label: 'Save {value} as {key}', code: 'saveValue({key}, {value});',
+      slots: [SlotDef('value', SlotType.expression, {'logic': 'score'}), SlotDef('key', SlotType.text, 'best')]),
+  BlockDef(
+      id: 'act.wait', kind: BlockKind.action, category: 'Game flow', icon: '⏳', label: 'Wait {seconds} seconds ({mode})', code: '',
+      slots: [SlotDef('seconds', SlotType.number, 1), SlotDef('mode', SlotType.choice, 'ignore', ['ignore', 'restart'])]),
+  BlockDef(
+      id: 'act.code', kind: BlockKind.action, category: 'Custom code', icon: '{}', label: 'Custom code {code}', code: '{code}',
+      slots: [SlotDef('code', SlotType.code, 'print("hello");')]),
+
+  // --- Values
+  BlockDef(
+      id: 'val.random', kind: BlockKind.value, category: 'Numbers', icon: '🎲', label: 'Random number from {a} to {b}',
+      code: 'randomRange({a}, {b})', slots: [SlotDef('a', SlotType.expression, 0), SlotDef('b', SlotType.expression, 10)]),
+  BlockDef(
+      id: 'val.saved', kind: BlockKind.value, category: 'Numbers', icon: '💾', label: 'Saved {key} (or {fallback})',
+      code: 'loadValue({key}, {fallback})', slots: [SlotDef('key', SlotType.text, 'best'), SlotDef('fallback', SlotType.expression, 0)]),
+  BlockDef(id: 'val.selfX', kind: BlockKind.value, category: 'Numbers', icon: 'x', label: 'My x', code: 'self.x'),
+  BlockDef(id: 'val.selfY', kind: BlockKind.value, category: 'Numbers', icon: 'y', label: 'My y', code: 'self.y'),
+];
+
+class BlockCatalog {
+  static final BlockCatalog instance = BlockCatalog._();
+  BlockCatalog._();
+
+  List<BlockDef> get friendly => _friendly;
+
+  List<BlockDef>? _auto;
+
+  /// One block per global in the Ember Script reference, for full coverage.
+  List<BlockDef> get auto => _auto ??= _buildAuto();
+
+  final Map<String, BlockDef> _byId = {};
+
+  BlockDef? byId(String id) {
+    if (_byId.isEmpty) {
+      for (final b in [..._friendly, ...auto]) {
+        _byId[b.id] = b;
+      }
+    }
+    return _byId[id];
+  }
+
+  /// The blocks that make sense on [e]: blocks whose required components are
+  /// missing are left out. 2D-only blocks stay in (the tray greys them out
+  /// on objects that aren't 2D).
+  List<BlockDef> forObject(EmberEntity e) {
+    final have = {for (final c in e.components) c.runtimeType.toString()};
+    return [
+      for (final b in [..._friendly, ...auto])
+        if (b.requires.every(have.contains)) b,
+    ];
+  }
+
+  /// True if [e] is a 2D object (has a Transform 2D).
+  static bool is2D(EmberEntity e) => e.hasComponent<Transform2DComponent>();
+
+  static List<BlockDef> _buildAuto() {
+    EmberScripts.instance; // makes sure the reference is registered
+    final out = <BlockDef>[];
+    for (final e in ScriptApi.globals) {
+      if (e.name == 'logicRan') continue;
+      if (!e.isMethod) {
+        out.add(BlockDef(
+            id: 'auto.${e.name}', kind: BlockKind.value, category: 'All of Ember Script', icon: '·', label: e.signature, code: e.name, auto: true));
+        continue;
+      }
+      final slots = <SlotDef>[];
+      final args = <String>[];
+      for (final p in _params(e.signature)) {
+        if (p.contains(':') || p.contains('...')) continue; // named / optional extras keep their defaults
+        if (p.contains('(') || p.contains('{')) {
+          slots.add(const SlotDef('code', SlotType.code, '() {}'));
+          args.add('{code}');
+          continue;
+        }
+        final name = RegExp(r'[A-Za-z_]\w*').firstMatch(p)?.group(0) ?? 'value';
+        var unique = name;
+        for (var i = 2; slots.any((s) => s.name == unique); i++) {
+          unique = '$name$i';
+        }
+        slots.add(SlotDef(unique, SlotType.expression, 0));
+        args.add('{$unique}');
+      }
+      out.add(BlockDef(
+        id: 'auto.${e.name}',
+        kind: BlockKind.action,
+        category: 'All of Ember Script',
+        icon: '·',
+        label: '${e.name}(${[for (final s in slots) '{${s.name}}'].join(', ')})',
+        code: '${e.name}(${args.join(', ')});',
+        slots: slots,
+        auto: true,
+      ));
+    }
+    return out;
+  }
+
+  /// Splits `name(a, b, () { ... })` into its top-level parameters.
+  static List<String> _params(String signature) {
+    final open = signature.indexOf('(');
+    final close = signature.lastIndexOf(')');
+    if (open < 0 || close <= open) return const [];
+    final inner = signature.substring(open + 1, close);
+    final parts = <String>[];
+    var depth = 0, start = 0;
+    for (var i = 0; i < inner.length; i++) {
+      final c = inner[i];
+      if (c == '(' || c == '{' || c == '[') depth++;
+      if (c == ')' || c == '}' || c == ']') depth--;
+      if (c == ',' && depth == 0) {
+        parts.add(inner.substring(start, i).trim());
+        start = i + 1;
+      }
+    }
+    final last = inner.substring(start).trim();
+    if (last.isNotEmpty) parts.add(last);
+    return parts;
+  }
+}
