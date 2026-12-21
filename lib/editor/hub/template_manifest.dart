@@ -16,6 +16,7 @@ import '../../subsystems/audio/audio_system.dart';
 import '../../templates/flappy_game.dart';
 import '../../templates/flappy_scripts.dart';
 import '../../templates/flappy_blocks.dart';
+import '../../templates/tap_blocks.dart';
 import '../../subsystems/ui/ui_text.dart';
 import '../../templates/legends_game.dart';
 import '../../templates/legends_scripts.dart';
@@ -74,6 +75,7 @@ enum ProjectTemplateType {
   quest,
   flappy,
   flappyBlocks,
+  tapBlocks,
   platformer2d,
   platformerBlocks,
   fps3d,
@@ -93,6 +95,9 @@ class ProjectTemplate {
   final List<String> tags;
   final List<String> features;
 
+  /// How the game is held on phones unless the person picks otherwise.
+  final GameOrientation orientation;
+
   const ProjectTemplate({
     required this.type,
     required this.title,
@@ -103,6 +108,7 @@ class ProjectTemplate {
     required this.defaultPipeline,
     required this.tags,
     required this.features,
+    this.orientation = GameOrientation.landscape,
   });
 
   /// Instantiates a brand new [EmberProject] initialized with this template's assets & scene.
@@ -260,6 +266,11 @@ class ProjectTemplate {
       case ProjectTemplateType.platformer2d:
         _build2DPlatformerTemplate(project);
         break;
+      case ProjectTemplateType.tapBlocks:
+        project.scenes['MainScene'] = buildTapBlocksScene();
+        project.scripts.addAll(tapBlocksFiles()); // Logic rows, open in the Logic tab
+        project.assets.addAll(TapBlocks.assetFiles);
+        break;
       case ProjectTemplateType.platformerBlocks:
         project.scenes['MainScene'] = buildPlatformerBlocksScene();
         project.scripts.addAll(platformerBlocksFiles()); // Logic rows, open in the Logic tab
@@ -277,7 +288,7 @@ class ProjectTemplate {
     }
 
     // How it plays on phones and tablets
-    project.game.orientation = (orientation ?? GameOrientation.landscape).name;
+    project.game.orientation = (orientation ?? this.orientation).name;
     project.game.touch = touchLayoutFor(type);
     return project;
   }
@@ -309,6 +320,7 @@ class ProjectTemplate {
       ProjectTemplateType.siege ||
       ProjectTemplateType.flappy ||
       ProjectTemplateType.flappyBlocks ||
+      ProjectTemplateType.tapBlocks ||
       ProjectTemplateType.particles ||
       ProjectTemplateType.blank =>
         TouchLayout.none(),
@@ -897,6 +909,24 @@ class TemplateCatalog {
         'Game values: state and score',
         'Ground and hills share one Scroller logic',
         'Open the Script view to see the code the rows make',
+      ],
+    ),
+    ProjectTemplate(
+      type: ProjectTemplateType.tapBlocks,
+      title: 'Tap Blocks',
+      subtitle: 'A Clicker Made Only With Logic Rows',
+      description:
+          "Tap the Ember for sparks, then spend them on stronger taps and on helpers that make sparks by themselves. Built entirely with Logic rows, no code: open any object's Logic tab to see how it works.",
+      icon: Icons.touch_app_outlined,
+      accentColor: Color(0xFFFF7A1A),
+      defaultPipeline: RenderPipelineMode.twoD,
+      orientation: GameOrientation.portrait,
+      tags: ['2D', 'No code', 'Beginner', 'Clicker'],
+      features: [
+        '"When this is clicked or tapped" rows on objects',
+        'Game values: sparks, perTap, cost and helpers',
+        'Upgrade with "Take … from" and an Otherwise sound',
+        'Portrait 360×640, played with a finger or a mouse',
       ],
     ),
     ProjectTemplate(

@@ -57,14 +57,14 @@ void main() {
   test('every template comes with controls that fit how it is played', () {
     for (final t in TemplateCatalog.templates) {
       final p = t.createProject(name: t.title);
-      expect(p.game.orientation, 'landscape', reason: t.title);
+      expect(p.game.orientation, t.type == ProjectTemplateType.tapBlocks ? 'portrait' : 'landscape', reason: t.title);
       expect(p.game.touch, isNotNull, reason: t.title);
       expect(TouchControlsEditor.isValid(p.game.touchLayout), isTrue, reason: '${t.title}: every button presses a real key');
     }
     TouchLayout of(ProjectTemplateType type) => TemplateCatalog.getByType(type).createProject(name: 'x').game.touchLayout;
     expect(of(ProjectTemplateType.nova).stick, isFalse, reason: 'Nova is flown by dragging');
     expect(of(ProjectTemplateType.nova).buttons.single.label, 'Bomb');
-    for (final tapGame in [ProjectTemplateType.pulse, ProjectTemplateType.gems, ProjectTemplateType.solitaire, ProjectTemplateType.bastion, ProjectTemplateType.flappy]) {
+    for (final tapGame in [ProjectTemplateType.pulse, ProjectTemplateType.gems, ProjectTemplateType.solitaire, ProjectTemplateType.bastion, ProjectTemplateType.flappy, ProjectTemplateType.tapBlocks]) {
       expect(of(tapGame).isEmpty, isTrue, reason: tapGame.name);
     }
     expect(of(ProjectTemplateType.clash).stickKeys, isTrue, reason: 'Clash reads W A S D');

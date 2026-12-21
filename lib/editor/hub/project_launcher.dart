@@ -812,6 +812,7 @@ class _NewProjectWizardDialogState extends State<_NewProjectWizardDialog> {
     _nameController = TextEditingController(text: 'My ${_selectedTemplate.title}');
     _authorController = TextEditingController(text: 'Ember Developer');
     _selectedPipeline = _selectedTemplate.defaultPipeline;
+    _orientation = _selectedTemplate.orientation;
   }
 
   @override
@@ -855,6 +856,7 @@ class _NewProjectWizardDialogState extends State<_NewProjectWizardDialog> {
                         setState(() {
                           _selectedTemplate = t;
                           _selectedPipeline = t.defaultPipeline;
+                          _orientation = t.orientation;
                           _nameController.text = 'My ${t.title}';
                         });
                       },
