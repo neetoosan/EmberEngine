@@ -85,6 +85,14 @@ void main() {
     expect(BlockCatalog.instance.forObject(hero).map((b) => b.id), contains('act.anim'));
   });
 
+  test('"pressed or tapped" is one frame event for one-button games', () {
+    final b = BlockCatalog.instance.byId('event.actionOrTap')!;
+    expect(b.isFrameEvent, isTrue);
+    expect(b.label, 'When {action} is pressed or the screen is tapped');
+    expect(EmberScripts.check('t.ember', wrapForCheck(b)), isNull);
+    expect(b.code, 'Input.actionPressed({action}) || Input.click');
+  });
+
   test('blocks that need dt say so', () {
     expect(BlockCatalog.instance.byId('act.move')!.needsDt, isTrue);
     expect(BlockCatalog.instance.byId('act.addPerSecond')!.needsDt, isTrue);

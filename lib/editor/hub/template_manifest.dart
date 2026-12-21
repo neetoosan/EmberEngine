@@ -15,6 +15,7 @@ import '../../subsystems/audio/audio_component.dart';
 import '../../subsystems/audio/audio_system.dart';
 import '../../templates/flappy_game.dart';
 import '../../templates/flappy_scripts.dart';
+import '../../templates/flappy_blocks.dart';
 import '../../subsystems/ui/ui_text.dart';
 import '../../templates/legends_game.dart';
 import '../../templates/legends_scripts.dart';
@@ -71,6 +72,7 @@ enum ProjectTemplateType {
   legends,
   quest,
   flappy,
+  flappyBlocks,
   platformer2d,
   fps3d,
   particles,
@@ -248,6 +250,11 @@ class ProjectTemplate {
         // Pipes are spawned by script, so list their art explicitly
         project.assets.addAll(['${Flappy.art}/pipe_body.png', '${Flappy.art}/pipe_cap.png']);
         break;
+      case ProjectTemplateType.flappyBlocks:
+        project.scenes['MainScene'] = buildFlappyBlocksScene();
+        project.scripts.addAll(flappyBlocksFiles()); // Logic rows, open in the Logic tab
+        project.assets.addAll(['${Flappy.art}/pipe_body.png', '${Flappy.art}/pipe_cap.png']);
+        break;
       case ProjectTemplateType.platformer2d:
         _build2DPlatformerTemplate(project);
         break;
@@ -293,6 +300,7 @@ class ProjectTemplate {
       ProjectTemplateType.story ||
       ProjectTemplateType.siege ||
       ProjectTemplateType.flappy ||
+      ProjectTemplateType.flappyBlocks ||
       ProjectTemplateType.particles ||
       ProjectTemplateType.blank =>
         TouchLayout.none(),
@@ -848,6 +856,22 @@ class TemplateCatalog {
         'Random pipe gaps with scoring gates',
         'Score HUD, Game Over and saved best score',
         'Letterboxed 288×512 camera fits any window',
+      ],
+    ),
+    ProjectTemplate(
+      type: ProjectTemplateType.flappyBlocks,
+      title: 'Flappy Blocks',
+      subtitle: 'Flappy Arcade Made Only With Logic Rows',
+      description: "Flappy Arcade built entirely with Logic rows, no code. Open any object's Logic tab to see how it works.",
+      icon: Icons.account_tree_outlined,
+      accentColor: Color(0xFF14B8A6),
+      defaultPipeline: RenderPipelineMode.twoD,
+      tags: ['2D', 'No code', 'Beginner', 'Arcade'],
+      features: [
+        'Every object runs "When… → Do…" rows',
+        'Game values: state and score',
+        'Ground and hills share one Scroller logic',
+        'Open the Script view to see the code the rows make',
       ],
     ),
     ProjectTemplate(

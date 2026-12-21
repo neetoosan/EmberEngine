@@ -121,6 +121,9 @@ const List<BlockDef> _friendly = [
       id: 'event.click', kind: BlockKind.event, category: 'Events', icon: '👆', label: 'When the screen is clicked or tapped',
       code: 'Input.click', callback: 'onUpdate(dt)'),
   BlockDef(
+      id: 'event.actionOrTap', kind: BlockKind.event, category: 'Events', icon: '👆', label: 'When {action} is pressed or the screen is tapped',
+      code: 'Input.actionPressed({action}) || Input.click', slots: [SlotDef('action', SlotType.action, 'jump')], callback: 'onUpdate(dt)'),
+  BlockDef(
       id: 'event.touched', kind: BlockKind.event, category: 'Events', icon: '⚡', label: 'When touched by {who}', code: '{who}',
       slots: [SlotDef('who', SlotType.entityFilter, {'kind': 'tag', 'value': 'player'})], callback: 'onTriggerEnter(other)', twoDOnly: true),
   BlockDef(
