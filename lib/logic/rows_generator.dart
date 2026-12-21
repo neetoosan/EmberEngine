@@ -50,8 +50,8 @@ const _topDownControls = 'act.topDownControls';
 /// gave it input, so gravity and slowing down keep working.
 const _platformMove = [
   '// Platformer Controller: moves every frame so gravity keeps working',
-  'var _ctlJumped = _ctlJumpPressed && self.controller.canJump;',
   'self.controller.move(_ctlRun, _ctlJumpHeld, _ctlJumpPressed);',
+  'var _ctlJumped = self.controller.jumped;',
   '_ctlRun = 0;',
   '_ctlJumpHeld = false;',
   '_ctlJumpPressed = false;',
@@ -213,7 +213,7 @@ String renderSlot(
         case final bool b:
           return '$b';
         case final String formula:
-          return _formula(formula);
+          return _operand(_formula(formula));
         case final Map m when m.containsKey('parts'):
           return textWith(m['parts']);
         case final Map m when m.containsKey('text'):
@@ -221,7 +221,7 @@ String renderSlot(
         case final Map m when m.containsKey('game') || m.containsKey('logic'):
           return ref(m);
         case final Map m when m['formula'] is String:
-          return _formula(m['formula'] as String);
+          return _operand(_formula(m['formula'] as String));
         case final Map m when m['block'] is Map:
           final BlockUse use;
           try {
@@ -244,6 +244,12 @@ String _formula(String f) {
   }
   return f.trim();
 }
+
+/// A formula in parentheses, so it keeps its meaning next to the block's own
+/// operators (`self.x -= (a + b) * dt`, `if ((n ?? 0) > 5)`). Numbers and
+/// plain names (`-speed`, `self.x`) stay as they are.
+String _operand(String formula) =>
+    RegExp(r'^-?(\d+(\.\d+)?([eE][+-]?\d+)?|[A-Za-z_]\w*(\.[A-Za-z_]\w*)*)$').hasMatch(formula) ? formula : '($formula)';
 
 String _fill(BlockDef def, BlockUse use, String Function(SlotDef, Object?) render) {
   var code = def.code;
@@ -302,10 +308,11 @@ GeneratedScript generateRows(RowsDoc doc, {required String logicName, bool trace
   final jumpRows = <_Line>[];
 
   /// The controls this logic uses: the first controls block in an Always
-  /// row. A logic has one kind; the other kind is a problem.
+  /// row. A logic has one kind; the other kind is a problem. Rows that are
+  /// turned off count too: no input, but gravity keeps working.
   String? controls;
   for (final row in doc.rows) {
-    if (!row.enabled || row.event.blockId != 'event.frame') continue;
+    if (row.event.blockId != 'event.frame') continue;
     for (final a in [...row.actions, ...row.otherwise]) {
       if (a.blockId == _platformControls || a.blockId == _topDownControls) controls ??= a.blockId;
     }

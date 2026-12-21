@@ -15,6 +15,12 @@ class BlockDragData {
 /// The tray label: slots shown as `[name]`.
 String trayLabel(BlockDef def) => def.label.replaceAllMapped(RegExp(r'\{(\w+)\}'), (m) => '[${m[1]}]');
 
+/// The blocks the tray offers for [target] (null: every block). Only 2D
+/// objects are offered blocks whose (2D) components dropping them adds.
+List<BlockDef> trayBlocks(EmberEntity? target) => target == null
+    ? [...BlockCatalog.instance.friendly, ...BlockCatalog.instance.auto]
+    : BlockCatalog.instance.forObject(target, addable: BlockCatalog.is2D(target) ? requiredComponents.keys.toSet() : const {});
+
 /// Searchable, categorised blocks to drag into rows.
 class BlockTray extends StatefulWidget {
   /// The object whose logic is being edited (null: show everything).
@@ -37,9 +43,7 @@ class _BlockTrayState extends State<BlockTray> {
   @override
   Widget build(BuildContext context) {
     final target = widget.target;
-    final available = target == null
-        ? [...BlockCatalog.instance.friendly, ...BlockCatalog.instance.auto]
-        : BlockCatalog.instance.forObject(target, addable: requiredComponents.keys.toSet());
+    final available = trayBlocks(target);
     final not2D = target != null && !BlockCatalog.is2D(target);
     final friendly = available.where((b) => !b.auto && b.kind != BlockKind.flow && _matches(b)).toList();
     final auto = available.where((b) => b.auto && _matches(b)).toList();

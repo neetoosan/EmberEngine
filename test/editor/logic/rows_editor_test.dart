@@ -7,6 +7,7 @@ import 'package:ember_engine/core/event_bus.dart';
 import 'package:ember_engine/core/scene.dart';
 import 'package:ember_engine/core/touch_layout.dart';
 import 'package:ember_engine/core/transform2d.dart';
+import 'package:ember_engine/core/transform3d.dart';
 import 'package:ember_engine/editor/history.dart';
 import 'package:ember_engine/editor/hub/project_manifest.dart';
 import 'package:ember_engine/editor/logic/block_tray.dart';
@@ -246,6 +247,28 @@ void main() {
         expect(p.game.touchLayout.buttons, isEmpty, reason: id);
         await tester.pump(const Duration(seconds: 5));
       }
+    });
+
+    testWidgets('M4. "Add them" leaves a layout set in the meantime alone', (tester) async {
+      final p = await dropControls(tester, 'act.platformControls', 'run and jump', TouchLayout.none(), accept: false);
+      final fire = TouchLayout(buttons: [TouchButton(label: 'Fire', key: 'F')]);
+      p.game.touch = fire;
+      await tester.tap(find.text('Add them'));
+      await tester.pump();
+      expect(p.game.touch, same(fire));
+    });
+
+    testWidgets('I3. dropping a block on a 3D object adds no 2D component', (tester) async {
+      tester.view.physicalSize = const Size(1400, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final cube = EmberEntity(name: 'Cube')..addComponent(Transform3DComponent());
+      await tester.pumpWidget(Harness(doc: twoRows(), onDoc: (_) {}, target: cube));
+      await findInTray(tester, 'animation');
+      await dragTo(tester, find.byKey(const ValueKey('tray-act.anim')), find.byKey(const Key('do-r1')));
+      expect(cube.hasComponent<SpriteAnimatorComponent>(), isFalse);
+      expect(find.textContaining('2D objects'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
     });
 
     testWidgets('18. a layout with controls gets no offer', (tester) async {

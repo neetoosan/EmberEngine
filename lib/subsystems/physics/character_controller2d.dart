@@ -81,6 +81,11 @@ class CharacterController2DComponent extends EmberComponent {
 
   bool get isGrounded => _isGrounded;
   bool get canJump => _coyoteTimer > 0.0 || _isGrounded;
+
+  /// True after the [updateMovement] call in which it jumped: from the ground,
+  /// in coyote time, from a buffered press, in the air or off a wall.
+  bool get jumped => _jumped;
+  bool _jumped = false;
   bool get isJumpBuffered => _jumpBufferTimer > 0.0;
   vm.Vector2 get velocity => _velocity;
 
@@ -122,6 +127,7 @@ class CharacterController2DComponent extends EmberComponent {
     required bool isJumpJustPressed,
     required double dt,
   }) {
+    _jumped = false;
     final t2d = entity?.getComponent<Transform2DComponent>();
     if (t2d == null) return;
 
@@ -158,6 +164,7 @@ class CharacterController2DComponent extends EmberComponent {
       _coyoteTimer = 0.0;
       _jumpBufferTimer = 0.0;
       _isGrounded = false;
+      _jumped = true;
     } else if (isJumpJustPressed && !dashingNow) {
       if (wallJump && _wallDir != 0) {
         // Off the wall, away from it
@@ -166,11 +173,13 @@ class CharacterController2DComponent extends EmberComponent {
         _facing = -_wallDir;
         _wallLock = 0.16;
         _jumpBufferTimer = 0.0;
+        _jumped = true;
         entity?.notifyScripts((s) => s.onMessage('onWallJump', const []));
       } else if (_airJumpsLeft > 0) {
         _velocity.y = -jumpVelocity * 0.92;
         _airJumpsLeft--;
         _jumpBufferTimer = 0.0;
+        _jumped = true;
         entity?.notifyScripts((s) => s.onMessage('onAirJump', const []));
       }
     }

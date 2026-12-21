@@ -106,6 +106,10 @@ class _RowsEditorState extends State<RowsEditor> {
       _snack('Needs $names. Stop to change this.');
       return const [];
     }
+    if (!BlockCatalog.is2D(target)) {
+      _snack('Needs $names, which works on 2D objects only.');
+      return const [];
+    }
     if (missing.any((m) => !requiredComponents.containsKey(m))) {
       _snack('Needs $names. Add it in the Inspector.');
       return const [];
@@ -126,9 +130,12 @@ class _RowsEditorState extends State<RowsEditor> {
       _snack('Phones will need on-screen controls. Add them?',
           action: SnackBarAction(
             label: 'Add them',
-            onPressed: () => p.game.touch = blockId == 'act.platformControls'
-                ? TouchLayout(stick: true, buttons: [TouchButton(label: 'Jump', key: 'action:jump', icon: 'jump')])
-                : TouchLayout(stick: true),
+            onPressed: () {
+              if (!p.game.touchLayout.isEmpty) return; // set in the meantime: keep it
+              p.game.touch = blockId == 'act.platformControls'
+                  ? TouchLayout(stick: true, buttons: [TouchButton(label: 'Jump', key: 'action:jump', icon: 'jump')])
+                  : TouchLayout(stick: true);
+            },
           ));
     } else if (added.isNotEmpty) {
       _snack('Added ${added.join(' and ')} to ${widget.target!.name}.');

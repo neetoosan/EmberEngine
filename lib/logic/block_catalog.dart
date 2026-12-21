@@ -163,6 +163,8 @@ const List<BlockDef> _friendly = [
       code: 'action == {name}', slots: [SlotDef('name', SlotType.text, 'start')], callback: 'onUIAction(action)'),
 
   // --- Conditions
+  // Blocks that read a component check it is there first: a missing one (the
+  // Doctor reports it) must not stop the rest of the frame, controls included.
   BlockDef(
       id: 'cond.compare', kind: BlockKind.condition, category: 'Conditions', icon: '?', label: '{a} {op} {b}', code: '{a} {op} {b}',
       slots: [SlotDef('a', SlotType.expression, {'logic': 'score'}), SlotDef('op', SlotType.choice, '>=', _ops), SlotDef('b', SlotType.expression, 10)]),
@@ -174,16 +176,16 @@ const List<BlockDef> _friendly = [
       code: '{who}.hasTag({tag})', slots: [_who, SlotDef('tag', SlotType.tag, 'player')]),
   BlockDef(
       id: 'cond.grounded', kind: BlockKind.condition, category: 'Conditions', icon: '⏚', label: 'Is on the ground',
-      code: 'self.controller.grounded', requires: ['CharacterController2DComponent'], twoDOnly: true),
+      code: '(self.has("controller") && self.controller.grounded)', requires: ['CharacterController2DComponent'], twoDOnly: true),
   BlockDef(
       id: 'cond.running', kind: BlockKind.condition, category: 'Conditions', icon: '🏃', label: 'It is running',
-      code: 'self.controller.velocity.x.abs() > 20', requires: ['CharacterController2DComponent']),
+      code: '(self.has("controller") && self.controller.velocity.x.abs() > 20)', requires: ['CharacterController2DComponent']),
   BlockDef(
       id: 'cond.inAir', kind: BlockKind.condition, category: 'Conditions', icon: '⤒', label: 'It is in the air',
-      code: '!self.controller.grounded', requires: ['CharacterController2DComponent'], twoDOnly: true),
+      code: '(self.has("controller") && !self.controller.grounded)', requires: ['CharacterController2DComponent'], twoDOnly: true),
   BlockDef(
       id: 'cond.walking', kind: BlockKind.condition, category: 'Conditions', icon: '🚶', label: 'It is walking',
-      code: 'self.mover.moving', requires: ['TopDownController2DComponent']),
+      code: '(self.has("mover") && self.mover.moving)', requires: ['TopDownController2DComponent']),
 
   // --- Actions: values
   BlockDef(
@@ -256,7 +258,7 @@ const List<BlockDef> _friendly = [
       slots: [SlotDef('x', SlotType.expression, 100), SlotDef('y', SlotType.expression, 0)], needsDt: true),
   BlockDef(
       id: 'act.faceRun', kind: BlockKind.action, category: 'Movement', icon: '⇆', label: "Face the way it's running",
-      code: 'if (self.controller.velocity.x.abs() > 1) self.sprite.flipX = self.controller.velocity.x < 0;',
+      code: 'if (self.has("controller") && self.has("sprite") && self.controller.velocity.x.abs() > 1) self.sprite.flipX = self.controller.velocity.x < 0;',
       requires: ['CharacterController2DComponent', 'FlameSpriteComponent']),
 
   // --- Actions: look and sound
@@ -270,7 +272,7 @@ const List<BlockDef> _friendly = [
       slots: [SlotDef('sound', SlotType.sound, 'coin'), SlotDef('volume', SlotType.number, 1)]),
   BlockDef(
       id: 'act.anim', kind: BlockKind.action, category: 'Look and sound', icon: '▶', label: 'Play animation {clip}',
-      code: 'self.animator.play({clip});', slots: [SlotDef('clip', SlotType.animationClip, 'idle')], requires: ['SpriteAnimatorComponent']),
+      code: 'if (self.has("animator")) self.animator.play({clip});', slots: [SlotDef('clip', SlotType.animationClip, 'idle')], requires: ['SpriteAnimatorComponent']),
 
   // --- Actions: objects and game flow
   BlockDef(
@@ -290,7 +292,8 @@ const List<BlockDef> _friendly = [
       slots: [SlotDef('seconds', SlotType.number, 1), SlotDef('mode', SlotType.choice, 'ignore', ['ignore', 'restart'])]),
   BlockDef(
       id: 'act.code', kind: BlockKind.action, category: 'Custom code', icon: '{}', label: 'Custom code {code}', code: '{code}',
-      slots: [SlotDef('code', SlotType.code, 'print("hello");')]),
+      slots: [SlotDef('code', SlotType.code, 'print("hello");')],
+      help: "Ember Script, run where the row is. return; skips the rest of this logic's frame, including controls."),
 
   // --- Values
   BlockDef(
