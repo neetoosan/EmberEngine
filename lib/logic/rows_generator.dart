@@ -40,6 +40,28 @@ class SlotRenderError implements Exception {
   String toString() => message;
 }
 
+/// Names the generator declares itself (player controls), so values can't use them.
+const Set<String> rowsGeneratedNames = {'_ctlRun', '_ctlJumpHeld', '_ctlJumpPressed', '_ctlWalk', '_ctlJumped'};
+
+const _platformControls = 'act.platformControls';
+const _topDownControls = 'act.topDownControls';
+
+/// After the rows: the controller moves every frame, whether or not a row
+/// gave it input, so gravity and slowing down keep working.
+const _platformMove = [
+  '// Platformer Controller: moves every frame so gravity keeps working',
+  'var _ctlJumped = _ctlJumpPressed && self.controller.canJump;',
+  'self.controller.move(_ctlRun, _ctlJumpHeld, _ctlJumpPressed);',
+  '_ctlRun = 0;',
+  '_ctlJumpHeld = false;',
+  '_ctlJumpPressed = false;',
+];
+const _topDownMove = [
+  '// Top-Down Controller: moves every frame so it slows down smoothly',
+  'self.mover.move(_ctlWalk);',
+  '_ctlWalk = vec(0, 0);',
+];
+
 /// Callbacks in the order they appear in generated scripts.
 const _callbackOrder = [
   'onStart()',
@@ -223,12 +245,21 @@ String _formula(String f) {
   return f.trim();
 }
 
-String _fill(BlockDef def, BlockUse use, String Function(SlotDef, Object?) render) =>
-    def.code.replaceAllMapped(RegExp(r'\{(\w+)\}'), (m) {
-      final slot = def.slot(m[1]!);
-      if (slot == null) return m[0]!;
-      return render(slot, use.args[slot.name]);
-    });
+String _fill(BlockDef def, BlockUse use, String Function(SlotDef, Object?) render) {
+  var code = def.code;
+  final variants = def.variants;
+  if (variants != null) {
+    final slot = def.slot(def.variantSlot ?? '');
+    final chosen = variants[slot == null ? null : (use.args[slot.name] ?? slot.defaultValue)];
+    if (chosen == null) throw SlotRenderError('"${def.variantSlot}" should be one of ${variants.keys.join(', ')}.');
+    code = chosen;
+  }
+  return code.replaceAllMapped(RegExp(r'\{(\w+)\}'), (m) {
+    final slot = def.slot(m[1]!);
+    if (slot == null) return m[0]!;
+    return render(slot, use.args[slot.name]);
+  });
+}
 
 /// A short, readable form of a slot value for row comments.
 String _display(SlotDef slot, Object? value) {
@@ -267,6 +298,19 @@ GeneratedScript generateRows(RowsDoc doc, {required String logicName, bool trace
   final state = <String>[];
   final groups = <String, List<_Line>>{};
 
+  /// "When it jumps" rows: they run after the controller moved.
+  final jumpRows = <_Line>[];
+
+  /// The controls this logic uses: the first controls block in an Always
+  /// row. A logic has one kind; the other kind is a problem.
+  String? controls;
+  for (final row in doc.rows) {
+    if (!row.enabled || row.event.blockId != 'event.frame') continue;
+    for (final a in [...row.actions, ...row.otherwise]) {
+      if (a.blockId == _platformControls || a.blockId == _topDownControls) controls ??= a.blockId;
+    }
+  }
+
   String render(BlockDef def, BlockUse use, {required bool hasOther}) => _fill(
       def,
       use,
@@ -278,6 +322,10 @@ GeneratedScript generateRows(RowsDoc doc, {required String logicName, bool trace
     final event = cat.byId(row.event.blockId);
     if (event == null || event.kind != BlockKind.event) {
       problems.add(GenerationProblem(row.event.id, 'Unknown event "${row.event.blockId}".'));
+      continue;
+    }
+    if (event.id == 'event.jumps' && controls != _platformControls) {
+      problems.add(GenerationProblem(row.event.id, "Add 'Run and jump' to this logic first."));
       continue;
     }
     final callback = event.callback!;
@@ -308,7 +356,7 @@ GeneratedScript generateRows(RowsDoc doc, {required String logicName, bool trace
       }
     }
 
-    final lines = groups.putIfAbsent(callback, () => []);
+    final lines = event.id == 'event.jumps' ? jumpRows : groups.putIfAbsent(callback, () => []);
     if (lines.isNotEmpty) lines.add(('', null));
     lines.add(('// Row ${index + 1}: ${_label(event, row.event)}', row.id));
 
@@ -323,8 +371,22 @@ GeneratedScript generateRows(RowsDoc doc, {required String logicName, bool trace
           continue;
         }
         if (def.needsDt && !frame) {
-          problems.add(GenerationProblem(a.id, 'This block only works in rows that run every frame (Every frame, a key or a click).'));
+          problems.add(GenerationProblem(a.id, 'This block only works in rows that run every frame (Always, a key or a click).'));
           continue;
+        }
+        if (def.id == _platformControls || def.id == _topDownControls) {
+          if (event.id != 'event.frame') {
+            problems.add(GenerationProblem(a.id, 'Put this in an Always row.'));
+            continue;
+          }
+          if (def.id != controls) {
+            problems.add(GenerationProblem(
+                a.id,
+                controls == _platformControls
+                    ? "This logic already has 'Run and jump'. A logic uses one kind of controls."
+                    : "This logic already has 'Walk with the arrow keys'. A logic uses one kind of controls."));
+            continue;
+          }
         }
         if (def.id == 'act.wait') {
           String seconds, mode;
@@ -431,6 +493,17 @@ GeneratedScript generateRows(RowsDoc doc, {required String logicName, bool trace
           lines.add(('}', row.id));
         }
     }
+  }
+
+  // Player controls: their state, then one move per frame after all rows,
+  // then the "When it jumps" rows (they need to know if it jumped).
+  if (controls != null) {
+    final platform = controls == _platformControls;
+    state.insertAll(0, platform ? const ['var _ctlRun = 0;', 'var _ctlJumpHeld = false;', 'var _ctlJumpPressed = false;'] : const ['var _ctlWalk = vec(0, 0);']);
+    final lines = groups.putIfAbsent('onUpdate(dt)', () => []);
+    if (lines.isNotEmpty) lines.add(('', null));
+    lines.addAll([for (final l in platform ? _platformMove : _topDownMove) (l, null)]);
+    if (jumpRows.isNotEmpty) lines.addAll([('', null), ...jumpRows]);
   }
 
   // Assemble

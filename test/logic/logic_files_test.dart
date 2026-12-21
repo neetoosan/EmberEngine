@@ -22,7 +22,7 @@ EmberEntity thing(String name) => EmberEntity(name: name)..addComponent(Transfor
 
 String scriptName(EmberEntity e) => e.getComponent<ScriptComponent>()!.scriptName;
 
-/// Every frame → add [amount] to n (a logic value).
+/// Always → add [amount] to n (a logic value).
 RowsDoc counter(num amount) {
   final d = RowsDoc()..values.add(const LogicValue(name: 'n', type: GameValueType.number, initial: 0));
   d.rows.add(EventRow(id: d.newId('r'), event: BlockUse(id: d.newId('b'), blockId: 'event.frame'), actions: [

@@ -1,13 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math_64.dart';
+import 'package:ember_engine/core/engine_loop.dart';
 import 'package:ember_engine/core/entity.dart';
+import 'package:ember_engine/core/event_bus.dart';
+import 'package:ember_engine/core/scene.dart';
+import 'package:ember_engine/core/touch_layout.dart';
 import 'package:ember_engine/core/transform2d.dart';
+import 'package:ember_engine/editor/history.dart';
+import 'package:ember_engine/editor/hub/project_manifest.dart';
 import 'package:ember_engine/editor/logic/block_tray.dart';
 import 'package:ember_engine/editor/logic/rows_editor.dart';
 import 'package:ember_engine/logic/rows_model.dart';
 import 'package:ember_engine/scripting/game_values.dart';
 import 'package:ember_engine/scripting/script_library.dart';
+import 'package:ember_engine/subsystems/physics/character_controller2d.dart';
+import 'package:ember_engine/subsystems/two_d/flame_components.dart';
 import 'package:ember_engine/subsystems/two_d/sprite_animator.dart';
 
 RowsDoc twoRows() {
@@ -22,8 +30,9 @@ RowsDoc twoRows() {
 class Harness extends StatefulWidget {
   final RowsDoc doc;
   final EmberEntity? target;
+  final EmberProject? project;
   final void Function(RowsDoc) onDoc;
-  const Harness({super.key, required this.doc, required this.onDoc, this.target});
+  const Harness({super.key, required this.doc, required this.onDoc, this.target, this.project});
   @override
   State<Harness> createState() => _HarnessState();
 }
@@ -41,6 +50,7 @@ class _HarnessState extends State<Harness> {
                 doc: doc,
                 readOnly: false,
                 target: widget.target,
+                project: widget.project,
                 onChanged: (d) {
                   setState(() => doc = d);
                   widget.onDoc(d);
@@ -134,7 +144,7 @@ void main() {
     expect(find.byKey(const Key('row-off-r1')), findsOneWidget);
   });
 
-  testWidgets('a block needing a missing component offers to add it', (tester) async {
+  testWidgets('dropping a block that needs an addable component adds it', (tester) async {
     tester.view.physicalSize = const Size(1400, 1000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -142,9 +152,108 @@ void main() {
     await tester.pumpWidget(Harness(doc: twoRows(), onDoc: (_) {}, target: hero));
     await findInTray(tester, 'animation');
     await dragTo(tester, find.byKey(const ValueKey('tray-act.anim')), find.byKey(const Key('do-r1')));
-    expect(find.textContaining('Needs Sprite Animator'), findsOneWidget);
-    await tester.tap(find.text('Add it'));
-    await tester.pump();
     expect(hero.hasComponent<SpriteAnimatorComponent>(), isTrue);
+    expect(find.textContaining('Added Sprite Animator'), findsOneWidget);
+  });
+
+  group('player controls', () {
+    EmberEngine engine() => EmberEngine.instance;
+
+    setUp(() {
+      registerAllSubsystems();
+      engine().stop();
+      engine().preserveSceneOnModeSwitch = false;
+      engine().setMode(EngineMode.twoD);
+    });
+
+    tearDown(() {
+      EditorHistory.instance.detach();
+      engine().stop();
+    });
+
+    EmberEntity plainSprite() => EmberEntity(name: 'Hero')
+      ..addComponent(Transform2DComponent(position: Vector2.zero()))
+      ..addComponent(FlameSpriteComponent());
+
+    testWidgets('16. "Run and jump" is listed on a plain sprite with its needs note', (tester) async {
+      tester.view.physicalSize = const Size(600, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: SizedBox(width: 300, height: 1600, child: BlockTray(target: plainSprite())))));
+      await findInTray(tester, 'run and jump');
+      expect(find.byKey(const ValueKey('tray-act.platformControls')), findsOneWidget);
+      expect(find.descendant(of: find.byKey(const ValueKey('tray-act.platformControls')), matching: find.text('needs Platformer Controller')), findsOneWidget);
+      await findInTray(tester, 'walk with');
+      expect(find.descendant(of: find.byKey(const ValueKey('tray-act.topDownControls')), matching: find.text('needs Top-Down Controller')), findsOneWidget);
+      await findInTray(tester, 'keep moving');
+      expect(find.descendant(of: find.byKey(const ValueKey('tray-act.dirMove')), matching: find.textContaining('needs')), findsNothing);
+    });
+
+    for (final withTiles in [true, false]) {
+      testWidgets('17. dropping it adds the controller in one undo step (tile map: $withTiles)', (tester) async {
+        tester.view.physicalSize = const Size(1400, 1000);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final hero = plainSprite();
+        final scene = EmberScene(name: 'Controls')..addEntity(hero);
+        if (withTiles) scene.addEntity(EmberEntity(name: 'Level')..addComponent(FlameTileMapComponent(columns: 2, rows: 2)));
+        engine().loadScene(scene);
+        EditorHistory.instance.attach(engine());
+        EditorHistory.instance.clear();
+        await tester.pumpWidget(Harness(doc: twoRows(), onDoc: (_) {}, target: hero));
+        await findInTray(tester, 'run and jump');
+        await dragTo(tester, find.byKey(const ValueKey('tray-act.platformControls')), find.byKey(const Key('do-r4')));
+        final c = hero.getComponent<CharacterController2DComponent>();
+        expect(c, isNotNull);
+        expect(c!.groundY, withTiles ? 1e6 : 500);
+        EditorHistory.instance.flush();
+        expect(EditorHistory.instance.undoCount, 1);
+        expect(EditorHistory.instance.undo(), isTrue);
+        expect(engine().activeScene.findByName('Hero')!.hasComponent<CharacterController2DComponent>(), isFalse);
+        await tester.pump(const Duration(seconds: 5)); // let the snack bar go
+      });
+    }
+
+    Future<EmberProject> dropControls(WidgetTester tester, String blockId, String query, TouchLayout? touch, {bool accept = true}) async {
+      tester.view.physicalSize = const Size(1400, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final p = EmberProject(id: 'touch', name: 'Touch')..game.touch = touch;
+      await tester.pumpWidget(Harness(key: UniqueKey(), doc: twoRows(), onDoc: (_) {}, project: p));
+      await findInTray(tester, query);
+      await dragTo(tester, find.byKey(ValueKey('tray-$blockId')), find.byKey(const Key('do-r4')));
+      if (accept && find.text('Add them').evaluate().isNotEmpty) {
+        await tester.tap(find.text('Add them'));
+        await tester.pump();
+      }
+      return p;
+    }
+
+    testWidgets('18. an empty touch layout gets the offer: platformer gets a stick and Jump', (tester) async {
+      final p = await dropControls(tester, 'act.platformControls', 'run and jump', TouchLayout.none(), accept: false);
+      expect(find.text('Phones will need on-screen controls. Add them?'), findsOneWidget);
+      await tester.tap(find.text('Add them'));
+      await tester.pump();
+      final t = p.game.touchLayout;
+      expect(t.stick, isTrue);
+      expect(t.buttons.map((b) => (b.label, b.key, b.icon)), [('Jump', 'action:jump', 'jump')]);
+    });
+
+    testWidgets('18. top-down and move-with-keys get a stick only', (tester) async {
+      for (final (id, query) in [('act.topDownControls', 'walk with'), ('act.moveWithKeys', 'move with the arrow')]) {
+        final p = await dropControls(tester, id, query, TouchLayout.none());
+        expect(p.game.touchLayout.stick, isTrue, reason: id);
+        expect(p.game.touchLayout.buttons, isEmpty, reason: id);
+        await tester.pump(const Duration(seconds: 5));
+      }
+    });
+
+    testWidgets('18. a layout with controls gets no offer', (tester) async {
+      for (final touch in [TouchLayout(buttons: [TouchButton(label: 'Fire', key: 'F')]), null]) {
+        final p = await dropControls(tester, 'act.platformControls', 'run and jump', touch, accept: false);
+        expect(find.textContaining('Phones will need'), findsNothing);
+        expect(p.game.touch, same(touch));
+      }
+    });
   });
 }

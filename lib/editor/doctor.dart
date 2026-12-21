@@ -508,6 +508,8 @@ class ProjectDoctor {
     var onlyWarnings = true;
     final components = <String>[];
     final stale = <String>[];
+    // Logics that read the keyboard to move (player controls).
+    final controlled = <String>[];
 
     for (final file in files) {
       final r = RowsDoc.parse(input.scripts[file]!);
@@ -516,6 +518,7 @@ class ProjectDoctor {
         continue;
       }
       final doc = (r as RowsLoaded).doc;
+      if (doc.rows.any((row) => row.enabled && row.blocks.any((b) => _controlBlocks.contains(b.blockId)))) controlled.add(file);
       final rowOf = <String, int>{};
       for (var i = 0; i < doc.rows.length; i++) {
         final row = doc.rows[i];
@@ -547,8 +550,8 @@ class ProjectDoctor {
           final def = BlockCatalog.instance.byId(use.blockId);
           if (def == null) continue;
           for (final need in def.requires) {
-            final label = requiredComponents[need]?.$1 ?? need;
-            for (final o in users.where((o) => !o.components.any((c) => c.$1 == label))) {
+            final label = requiredComponents[need]?.$1 ?? need, type = requiredComponents[need]?.$2 ?? need;
+            for (final o in users.where((o) => !o.components.any((c) => c.$1 == type))) {
               components.add('${where(use.id)}: "${_labelOf(def)}" needs $label on ${o.name} (${o.scene})');
             }
           }
@@ -580,6 +583,22 @@ class ProjectDoctor {
       }
     }
 
+    // Controls: phones need on-screen controls, and one object moved by two
+    // logics would move twice each frame.
+    final controlNotes = <String>[];
+    if (controlled.isNotEmpty && input.game.touchLayout.isEmpty) {
+      controlNotes.add('Phones will show no controls: ${controlled.join(', ')} read${controlled.length == 1 ? 's' : ''} the arrow keys, but the touch layout is empty');
+    }
+    for (final o in objects) {
+      final mine = {
+        for (final c in o.components)
+          if (c.$1 == 'Script Component')
+            for (final f in controlled)
+              if (c.$2['scriptName'] == LogicFiles.scriptOf(f)) f,
+      };
+      if (mine.length > 1) controlNotes.add('${o.name} (${o.scene}) has controls in ${mine.length} logics: ${mine.join(', ')}. It would move twice each frame');
+    }
+
     return [
       DiagnosticReportItem(
         title: 'Logic files',
@@ -609,8 +628,21 @@ class ProjectDoctor {
         details: stale.isEmpty ? 'Every logic\'s script matches its rows.' : _list(stale),
         recommendation: stale.isEmpty ? null : 'Reopen the project: Ember makes the scripts again from the rows.',
       ),
+      if (controlled.isNotEmpty)
+        DiagnosticReportItem(
+          title: 'Logic controls',
+          category: 'Logic',
+          status: controlNotes.isEmpty ? HealthStatus.passed : HealthStatus.warning,
+          details: controlNotes.isEmpty ? 'Player controls work with the keyboard and on phones.' : _list(controlNotes),
+          recommendation: controlNotes.isEmpty
+              ? null
+              : 'Add on-screen controls in Project Settings → Phones and tablets, and keep one logic with controls per object.',
+        ),
     ];
   }
+
+  /// Blocks that move an object with the arrow keys (player controls).
+  static const _controlBlocks = {'act.platformControls', 'act.topDownControls', 'act.moveWithKeys'};
 
   static String _labelOf(BlockDef def) => def.label.replaceAll(RegExp(r'\s*\{\w+\}'), '').trim();
 

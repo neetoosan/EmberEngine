@@ -51,6 +51,9 @@ class _Logic {
   BlockUse sound(String name, num volume) => b('act.sound', {'sound': name, 'volume': volume});
   BlockUse move(Object? x, Object? y) => b('act.move', {'x': x, 'y': y});
   BlockUse setPos(Object? x, Object? y) => b('act.setPos', {'x': x, 'y': y});
+
+  /// Keep moving left at the logic value `speed`.
+  BlockUse moveLeft() => b('act.dirMove', {'direction': 'left', 'speed': logic('speed')});
 }
 
 RowsDoc _game() {
@@ -160,7 +163,7 @@ RowsDoc _bird() {
 
 RowsDoc _pipe() {
   final l = _Logic()..value('speed', 120);
-  l.row(l.frame(), when: [l.stateIs('playing')], then: [l.move(l.formula('-speed'), 0)]);
+  l.row(l.frame(), when: [l.stateIs('playing')], then: [l.moveLeft()]);
   l.row(l.frame(), when: [l.compare(l.block('val.selfX'), '<', -60)], comment: 'Gone off the left edge', then: [
     l.b('act.destroy', {'who': 'self'}),
   ]);
@@ -170,9 +173,8 @@ RowsDoc _pipe() {
 RowsDoc _scroller() {
   final l = _Logic()
     ..value('speed', 120)
-    ..value('speedFactor', 1.0)
     ..value('wrapWidth', 32);
-  l.row(l.frame(), when: [l.stateIsNot('dead')], then: [l.move(l.formula('-speed * speedFactor'), 0)]);
+  l.row(l.frame(), when: [l.stateIsNot('dead')], then: [l.moveLeft()]);
   l.row(l.frame(), when: [l.compare(l.block('val.selfX'), '<=', l.formula('-wrapWidth'))], comment: 'Wrap around seamlessly', then: [
     l.setPos(l.formula('self.x + wrapWidth'), l.block('val.selfY')),
   ]);
@@ -181,7 +183,7 @@ RowsDoc _scroller() {
 
 RowsDoc _cloud() {
   final l = _Logic()..value('speed', 14);
-  l.row(l.frame(), then: [l.move(l.formula('-speed'), 0)]);
+  l.row(l.frame(), then: [l.moveLeft()]);
   l.row(l.frame(), when: [l.compare(l.block('val.selfX'), '<', -40)], comment: 'Back to the right edge', then: [
     l.setPos(328, l.block('val.selfY')),
   ]);
@@ -223,6 +225,9 @@ EmberScene buildFlappyBlocksScene() {
       final logic = logicOf[c.scriptName];
       if (logic == null) continue;
       final vars = Map<String, Object?>.of(c.vars);
+      // The scrolling layers set their own speed: a quarter of 120 for the hills.
+      final factor = vars.remove('speedFactor');
+      if (factor is num) vars['speed'] = 120 * factor;
       c.scriptName = LogicFiles.scriptOf(logic);
       c.vars.addAll(vars);
     }

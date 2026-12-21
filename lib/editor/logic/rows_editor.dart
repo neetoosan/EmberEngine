@@ -8,17 +8,33 @@ import '../../logic/block_catalog.dart';
 import '../../logic/logic_files.dart';
 import '../../logic/logic_trace.dart';
 import '../../logic/rows_model.dart';
+import '../../core/touch_layout.dart';
 import '../../subsystems/physics/character_controller2d.dart';
+import '../../subsystems/two_d/flame_components.dart';
 import '../../subsystems/two_d/sprite_animator.dart';
+import '../../subsystems/two_d/top_down_controller.dart';
+import '../history.dart';
+import '../hub/project_manifest.dart';
 import '../theme/ember_theme.dart';
 import 'block_chip.dart';
 import 'block_tray.dart';
 
-/// Components a block may need, with a friendly name and how to add one.
-final Map<String, (String, EmberComponent Function())> requiredComponents = {
-  'SpriteAnimatorComponent': ('Sprite Animator', () => SpriteAnimatorComponent(clips: 'idle=0')),
-  'CharacterController2DComponent': ('Character Controller 2D', () => CharacterController2DComponent()),
+/// Components a block may need: a friendly name, the component's type as
+/// saved in scenes, and how to make one for an object. Blocks needing only
+/// these stay in the tray; dropping one adds what is missing.
+final Map<String, (String, String, EmberComponent Function(EmberEntity target))> requiredComponents = {
+  'SpriteAnimatorComponent': ('Sprite Animator', 'Sprite Animator', (_) => SpriteAnimatorComponent(clips: 'idle=0')),
+  // Without a tile map, the invisible floor at y 500 keeps it from falling forever.
+  'CharacterController2DComponent': ('Platformer Controller', 'Character Controller 2D', (e) => CharacterController2DComponent(groundY: _hasTileMap(e) ? 1e6 : 500)),
+  'TopDownController2DComponent': ('Top-Down Controller', 'Top-Down Controller 2D', (_) => TopDownController2DComponent()),
+  'FlameSpriteComponent': ('Sprite', 'Flame Sprite', (_) => FlameSpriteComponent()),
 };
+
+bool _hasTileMap(EmberEntity e) =>
+    (e.scene ?? EmberEngine.instance.activeScene).allEntities.any((x) => x.hasComponent<FlameTileMapComponent>());
+
+/// Blocks that move an object with the arrow keys: phones need on-screen controls for them.
+const _keyboardBlocks = {'act.platformControls', 'act.topDownControls', 'act.moveWithKeys'};
 
 /// A block being moved within or between rows.
 class _MoveBlock {
@@ -36,8 +52,11 @@ class RowsEditor extends StatefulWidget {
   /// Problems by row or block id (from generation or compiling).
   final Map<String, String> problems;
 
-  /// The object being edited (for "needs a component" offers).
+  /// The object being edited (blocks dropped on it add the components they need).
   final EmberEntity? target;
+
+  /// The project (for the on-screen controls offer).
+  final EmberProject? project;
 
   const RowsEditor({
     super.key,
@@ -47,6 +66,7 @@ class RowsEditor extends StatefulWidget {
     required this.readOnly,
     this.problems = const {},
     this.target,
+    this.project,
   });
 
   @override
@@ -70,25 +90,53 @@ class _RowsEditorState extends State<RowsEditor> {
     return BlockCatalog.instance.byId(data.blockId)?.kind == kind;
   }
 
-  void _offerComponents(String blockId) {
+  void _snack(String text, {SnackBarAction? action}) =>
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(text), action: action));
+
+  /// Adds the components [blockId] needs to the object, as one scene undo
+  /// step. Returns their names (empty when nothing was added).
+  List<String> _addComponents(String blockId) {
     final target = widget.target;
     final def = BlockCatalog.instance.byId(blockId);
-    if (target == null || def == null) return;
-    final have = {for (final c in target.components) c.runtimeType.toString()};
-    for (final need in def.requires.where((r) => !have.contains(r))) {
-      final info = requiredComponents[need];
-      final label = info?.$1 ?? need;
-      final playing = EmberEngine.instance.playState != PlayState.stopped;
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
-        content: Text(playing ? 'Needs $label. Stop to change this.' : 'Needs $label. Add it?'),
-        action: info == null || playing
-            ? null
-            : SnackBarAction(label: 'Add it', onPressed: () => target.addComponent(info.$2())),
-      ));
+    if (target == null || def == null) return const [];
+    final missing = BlockCatalog.missingOn(def, target);
+    if (missing.isEmpty) return const [];
+    final names = [for (final m in missing) requiredComponents[m]?.$1 ?? m].join(' and ');
+    if (EmberEngine.instance.playState != PlayState.stopped) {
+      _snack('Needs $names. Stop to change this.');
+      return const [];
+    }
+    if (missing.any((m) => !requiredComponents.containsKey(m))) {
+      _snack('Needs $names. Add it in the Inspector.');
+      return const [];
+    }
+    EditorHistory.instance.flush(); // earlier edits stay their own step
+    for (final m in missing) {
+      target.addComponent(requiredComponents[m]!.$3(target));
+    }
+    EditorHistory.instance.flush();
+    return [for (final m in missing) requiredComponents[m]!.$1];
+  }
+
+  /// The first block in this logic that moves with the arrow keys: offers
+  /// on-screen controls when the game has none.
+  void _offerTouchControls(String blockId, {required bool first, required List<String> added}) {
+    final p = widget.project;
+    if (first && _keyboardBlocks.contains(blockId) && p != null && p.game.touchLayout.isEmpty) {
+      _snack('Phones will need on-screen controls. Add them?',
+          action: SnackBarAction(
+            label: 'Add them',
+            onPressed: () => p.game.touch = blockId == 'act.platformControls'
+                ? TouchLayout(stick: true, buttons: [TouchButton(label: 'Jump', key: 'action:jump', icon: 'jump')])
+                : TouchLayout(stick: true),
+          ));
+    } else if (added.isNotEmpty) {
+      _snack('Added ${added.join(' and ')} to ${widget.target!.name}.');
     }
   }
 
   void _addBlock(String rowId, String blockId, String where) {
+    final first = !doc.rows.any((r) => r.blocks.any((b) => _keyboardBlocks.contains(b.blockId)));
     _edit((d) {
       final row = _row(d, rowId);
       final use = BlockUse(id: d.newId('b'), blockId: blockId);
@@ -103,7 +151,7 @@ class _RowsEditorState extends State<RowsEditor> {
           row.actions.add(use);
       }
     });
-    _offerComponents(blockId);
+    _offerTouchControls(blockId, first: first, added: _addComponents(blockId));
   }
 
   /// Moves the block [blockId] in front of [beforeId] (or to the end of

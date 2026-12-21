@@ -4,6 +4,7 @@ import '../../core/entity.dart';
 import '../../logic/block_catalog.dart';
 import '../theme/ember_theme.dart';
 import 'block_chip.dart';
+import 'rows_editor.dart' show requiredComponents;
 
 /// What a block dragged from the tray carries.
 class BlockDragData {
@@ -38,7 +39,7 @@ class _BlockTrayState extends State<BlockTray> {
     final target = widget.target;
     final available = target == null
         ? [...BlockCatalog.instance.friendly, ...BlockCatalog.instance.auto]
-        : BlockCatalog.instance.forObject(target);
+        : BlockCatalog.instance.forObject(target, addable: requiredComponents.keys.toSet());
     final not2D = target != null && !BlockCatalog.is2D(target);
     final friendly = available.where((b) => !b.auto && b.kind != BlockKind.flow && _matches(b)).toList();
     final auto = available.where((b) => b.auto && _matches(b)).toList();
@@ -87,6 +88,9 @@ class _BlockTrayState extends State<BlockTray> {
   }
 
   Widget _tile(BlockDef b, {required bool disabled}) {
+    final target = widget.target;
+    // Components dropping the block will add.
+    final needs = target == null ? const <String>[] : [for (final r in BlockCatalog.missingOn(b, target)) requiredComponents[r]?.$1 ?? r];
     final tile = Container(
       key: ValueKey('tray-${b.id}'),
       margin: const EdgeInsets.only(bottom: 4),
@@ -103,11 +107,18 @@ class _BlockTrayState extends State<BlockTray> {
           child: Text(trayLabel(b),
               style: TextStyle(fontSize: 12, color: disabled ? EmberTheme.textMuted : EmberTheme.textPrimary), overflow: TextOverflow.ellipsis),
         ),
-        if (disabled) const Text('2D only', style: TextStyle(fontSize: 10, color: EmberTheme.textMuted)),
+        if (disabled)
+          const Text('2D only', style: TextStyle(fontSize: 10, color: EmberTheme.textMuted))
+        else if (needs.isNotEmpty)
+          Flexible(
+            child: Text('needs ${needs.join(' and ')}',
+                style: const TextStyle(fontSize: 10, color: EmberTheme.textMuted), overflow: TextOverflow.ellipsis, textAlign: TextAlign.right),
+          ),
       ]),
     );
-    if (disabled) return Tooltip(message: 'Touch blocks work on 2D objects for now', child: tile);
-    return Draggable<BlockDragData>(
+    if (disabled) return Tooltip(message: 'This block works on 2D objects for now', child: tile);
+    final help = b.help;
+    final draggable = Draggable<BlockDragData>(
       data: BlockDragData(b.id),
       dragAnchorStrategy: pointerDragAnchorStrategy,
       feedback: Material(
@@ -117,5 +128,6 @@ class _BlockTrayState extends State<BlockTray> {
       childWhenDragging: Opacity(opacity: 0.4, child: tile),
       child: MouseRegion(cursor: SystemMouseCursors.grab, child: tile),
     );
+    return help == null ? draggable : Tooltip(message: help, waitDuration: const Duration(milliseconds: 500), child: draggable);
   }
 }

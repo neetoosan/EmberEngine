@@ -1180,6 +1180,13 @@ class InputApi {
   const InputApi();
 }
 
+/// `Input.move`, made no longer than 1 (W+D is as fast as D).
+Vector2 _inputDirection() {
+  final v = Vector2(Input.getAxis('horizontal'), -Input.getAxis('vertical'));
+  if (v.length2 > 1) v.normalize();
+  return v;
+}
+
 class _InputHost extends HostType {
   @override
   String get typeName => 'Input';
@@ -1194,6 +1201,7 @@ class _InputHost extends HostType {
         'actionPressed' => _fn(name, (a) => Input.isActionJustPressed(_action(a.isEmpty ? null : a[0]))),
         'axis' => _fn(name, (a) => Input.getAxis(arg<String>(a, 0, 'axis').toLowerCase())),
         'move' => Vector2(Input.getAxis('horizontal'), -Input.getAxis('vertical')),
+        'direction' => _inputDirection(),
         'mouse' => InputManager.instance.mouseWorldPosition.clone(),
         'click' => Input.isMouseButtonJustPressed(0),
         'rightClick' => Input.isMouseButtonJustPressed(2),
@@ -2085,6 +2093,7 @@ void _registerDocs() {
     ('actionPressed(name)', 'Action went down this frame.'),
     ('axis(name)', '"horizontal" or "vertical": -1 .. 1.'),
     ('move', 'WASD / arrows as a Vec2 (x right, y down).'),
+    ('direction', 'WASD, arrows or the joystick as a Vec2 no longer than 1 (x right, y down): the same speed in every direction.'),
     ('mouse', 'Mouse position in the world.'),
     ('click', 'true on the frame the mouse (or touch) goes down.'),
     ('mouseDown', 'true while the mouse button is held.'),

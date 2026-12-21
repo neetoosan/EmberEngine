@@ -24,28 +24,79 @@ String renderDefault(SlotDef s) {
   return jsonEncode('$v');
 }
 
-String render(BlockDef b) => b.code.replaceAllMapped(RegExp(r'\{(\w+)\}'), (m) {
+/// [b]'s code with default slot values ([variant]: that variant's code).
+String render(BlockDef b, [String? variant]) => (variant == null ? b.code : b.variants![variant]!).replaceAllMapped(RegExp(r'\{(\w+)\}'), (m) {
       final slot = b.slots.firstWhere((s) => s.name == m[1]);
       return renderDefault(slot);
     });
 
-String wrapForCheck(BlockDef b) {
-  final code = render(b);
+/// What generated scripts declare for player controls.
+const controlsState = 'var _ctlRun = 0;\nvar _ctlJumpHeld = false;\nvar _ctlJumpPressed = false;\nvar _ctlWalk = vec(0, 0);\n';
+
+String wrapForCheck(BlockDef b, [String? variant]) {
+  final code = render(b, variant);
+  final pre = 'var score = 0;\n$controlsState';
   return switch (b.kind) {
-    BlockKind.event => 'var score = 0;\nvoid ${b.callback} { if (${code.isEmpty ? 'true' : code}) {} }',
-    BlockKind.condition => 'var score = 0;\nvoid onUpdate(dt) { var other = self; if ($code) {} }',
-    BlockKind.value => 'var score = 0;\nvoid onUpdate(dt) { var x = $code; }',
-    _ => 'var score = 0;\nvoid onUpdate(dt) { var other = self; $code }',
+    BlockKind.event => '${pre}void ${b.callback} { var _ctlJumped = false; if (${code.isEmpty ? 'true' : code}) {} }',
+    BlockKind.condition => '${pre}void onUpdate(dt) { var other = self; if ($code) {} }',
+    BlockKind.value => '${pre}void onUpdate(dt) { var x = $code; }',
+    _ => '${pre}void onUpdate(dt) { var other = self; $code }',
   };
 }
 
 void main() {
   setUpAll(() => EmberScripts.instance); // registers the script API
 
-  test('every friendly block compiles with its default slot values', () {
+  test('every friendly block compiles with its default slot values, in every variant', () {
     for (final b in BlockCatalog.instance.friendly.where((b) => b.id != 'act.wait')) {
-      expect(EmberScripts.check('t.ember', wrapForCheck(b)), isNull, reason: '${b.id}: ${wrapForCheck(b)}');
+      for (final v in <String?>[...?b.variants?.keys, if (b.variants == null) null]) {
+        expect(EmberScripts.check('t.ember', wrapForCheck(b, v)), isNull, reason: '${b.id} $v: ${wrapForCheck(b, v)}');
+      }
     }
+  });
+
+  test('variant blocks: the variant slot is a choice slot with the variants as its choices, default included', () {
+    final variantBlocks = BlockCatalog.instance.friendly.where((b) => b.variants != null).map((b) => b.id).toSet();
+    expect(variantBlocks, {'act.platformControls', 'act.moveWithKeys', 'act.dirMove'});
+    for (final id in variantBlocks) {
+      final b = BlockCatalog.instance.byId(id)!;
+      final slot = b.slot(b.variantSlot!)!;
+      expect(slot.type, SlotType.choice, reason: id);
+      expect(slot.choices, b.variants!.keys.toList(), reason: id);
+      expect(slot.choices, contains(slot.defaultValue), reason: id);
+      for (final code in b.variants!.values) {
+        expect(code, isNot(contains('{${slot.name}}')), reason: 'choices never appear in the code');
+      }
+    }
+  });
+
+  test('Movement blocks in tray order; Every frame is now Always', () {
+    expect([for (final b in BlockCatalog.instance.friendly) if (b.category == 'Movement') b.id], [
+      'act.platformControls',
+      'act.topDownControls',
+      'act.moveWithKeys',
+      'act.dirMove',
+      'act.setPos',
+      'act.move',
+      'act.faceRun',
+    ]);
+    expect(BlockCatalog.instance.byId('event.frame')!.label, 'Always');
+    expect(BlockCatalog.instance.byId('event.jumps')!.category, 'Events');
+    for (final id in ['cond.running', 'cond.inAir', 'cond.walking']) {
+      expect(BlockCatalog.instance.byId(id)!.category, 'Conditions');
+    }
+    expect(BlockCatalog.instance.byId('val.count')!.category, 'Numbers');
+    expect(BlockCatalog.instance.byId('act.platformControls')!.help, contains('← → or A D to run. On phones: the on-screen joystick and Jump button.'));
+    expect(BlockCatalog.instance.byId('act.platformControls')!.help, contains('Inspector'));
+  });
+
+  test('forObject keeps blocks whose missing components can be added', () {
+    final sprite = EmberEntity(name: 'Sprite')..addComponent(Transform2DComponent(position: Vector2.zero()));
+    expect(BlockCatalog.instance.forObject(sprite).map((b) => b.id), isNot(contains('act.platformControls')));
+    final ids = BlockCatalog.instance.forObject(sprite, addable: {'CharacterController2DComponent'}).map((b) => b.id);
+    expect(ids, containsAll(['act.platformControls', 'cond.running', 'event.jumps']));
+    expect(ids, isNot(contains('act.faceRun')), reason: 'it also needs a sprite, which is not addable here');
+    expect(BlockCatalog.missingOn(BlockCatalog.instance.byId('act.faceRun')!, sprite), ['CharacterController2DComponent', 'FlameSpriteComponent']);
   });
 
   test('ids are unique', () {

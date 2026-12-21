@@ -365,6 +365,7 @@ class _LogicPanelState extends State<LogicPanel> {
               readOnly: false,
               problems: problems,
               target: e,
+              project: p,
               onChanged: (d) => _changed(p, file, doc, d),
             ),
           ),

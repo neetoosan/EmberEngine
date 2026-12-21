@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../editor/hub/project_manifest.dart';
 import '../../logic/logic_files.dart';
+import '../../logic/rows_generator.dart' show rowsGeneratedNames;
 import '../../logic/rows_model.dart';
 import '../../scripting/api.dart';
 import '../../scripting/game_values.dart';
@@ -106,7 +107,11 @@ final Set<String> _reserved = {
   ...emberKeywords,
   'self', 'other', 'dt', 'Game', 'Input', 'amount', 'source', 'killer', 'action',
   for (final e in ScriptApi.globals) e.name,
+  ...rowsGeneratedNames,
 };
+
+/// True if a game or logic value can't be called [name].
+bool isReservedValueName(String name) => name.startsWith('_') || _reserved.contains(name);
 
 class _ValuesDialogState extends State<ValuesDialog> {
   late final List<_Draft> _rows = [
@@ -131,7 +136,7 @@ class _ValuesDialogState extends State<ValuesDialog> {
         setState(() => _error = '"$name" can\'t be a name: use letters, numbers and _, starting with a letter.');
         return;
       }
-      if (name.startsWith('_') || _reserved.contains(name)) {
+      if (isReservedValueName(name)) {
         setState(() => _error = '"$name" is a reserved word in Ember Script. Pick another name.');
         return;
       }

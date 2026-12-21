@@ -38,7 +38,7 @@ void frames(int n) {
 BlockUse use(RowsDoc d, String block, [Map<String, Object?>? args]) => BlockUse(id: d.newId('b'), blockId: block, args: args);
 
 /// When touched by a "player" → add 1 to score, play coin sound, destroy self.
-/// Every frame, if my x < 60 → custom code moves right.
+/// Always, if my x < 60 → custom code moves right.
 RowsDoc coinDoc() {
   final d = RowsDoc();
   d.rows.add(EventRow(id: d.newId('r'), event: use(d, 'event.touched', {'who': {'kind': 'tag', 'value': 'player'}}), actions: [
@@ -138,7 +138,7 @@ void main() {
     d.rows.add(EventRow(id: d.newId('r'), event: use(d, 'event.start'), actions: [use(d, 'act.move', {'x': 1, 'y': 0})]));
     final g = generateRows(d, logicName: 'X');
     expect(g.problems.single.elementId, 'b3');
-    expect(g.problems.single.message, contains('Every frame'));
+    expect(g.problems.single.message, contains('Always'));
     expect(g.source, isNot(contains('dt;')));
   });
 

@@ -189,7 +189,7 @@ void main() {
   test('the ground and hills share one Scroller logic with their own values', () {
     final ground = scriptOf('Ground'), hills = scriptOf('Hills');
     expect(ground.file, hills.file);
-    expect(hills.exposedFields['speedFactor'], 0.25);
+    expect(hills.exposedFields['speed'], 30, reason: 'a quarter of the ground speed');
     expect(hills.exposedFields['wrapWidth'], 144);
     tapToFlap();
     final g0 = engine.activeScene.findByName('Ground')!.getComponent<Transform2DComponent>()!.position.x;
@@ -223,6 +223,39 @@ void main() {
     expect(formulas, isNotEmpty);
     expect(formulas.where((f) => f.contains(r'$')), isEmpty);
     expect(files['Bird.rows.ember'], contains(r'${formatNumber(Game.data["score"], 0)}'));
+  });
+
+  test('pipes, clouds and scrollers keep moving left at their speed: no "-speed" formulas, no speedFactor', () {
+    final files = flappyBlocksFiles();
+    final formulas = <String>[];
+    void walk(Object? v) {
+      if (v is Map) {
+        if (v['formula'] is String) formulas.add(v['formula'] as String);
+        v.values.forEach(walk);
+      } else if (v is List) {
+        v.forEach(walk);
+      }
+    }
+
+    for (final f in files.keys.where(LogicFiles.isLogicFile)) {
+      final doc = (RowsDoc.parse(files[f]!) as RowsLoaded).doc;
+      for (final b in doc.rows.expand((r) => r.blocks)) {
+        walk(b.args);
+      }
+      expect(doc.values.map((v) => v.name), isNot(contains('speedFactor')), reason: f);
+    }
+    expect(formulas.where((f) => f.contains('-speed')), isEmpty);
+    for (final name in ['Pipe', 'Cloud', 'Scroller']) {
+      final doc = (RowsDoc.parse(files['$name.rows']!) as RowsLoaded).doc;
+      final moves = doc.rows.expand((r) => r.actions).where((a) => a.blockId == 'act.dirMove').toList();
+      expect(moves, hasLength(1), reason: name);
+      expect(moves.single.args, {'direction': 'left', 'speed': {'logic': 'speed'}}, reason: name);
+    }
+    for (final e in buildFlappyBlocksScene().allEntities) {
+      for (final c in e.getComponents<ScriptComponent>()) {
+        expect(c.vars.keys, isNot(contains('speedFactor')), reason: e.name);
+      }
+    }
   });
 
   test('game over shows the score and the saved best', () {

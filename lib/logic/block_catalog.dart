@@ -85,6 +85,14 @@ class BlockDef {
   /// Made from an Ember Script reference entry (not hand-written).
   final bool auto;
 
+  /// The code for each value of the [variantSlot] slot, used instead of
+  /// [code]. Those values are readable text: they never appear in the code.
+  final Map<String, String>? variants;
+  final String? variantSlot;
+
+  /// Shown when the pointer rests on the block in the tray.
+  final String? help;
+
   const BlockDef({
     required this.id,
     required this.kind,
@@ -98,6 +106,9 @@ class BlockDef {
     this.twoDOnly = false,
     this.needsDt = false,
     this.auto = false,
+    this.variants,
+    this.variantSlot,
+    this.help,
   });
 
   SlotDef? slot(String name) {
@@ -117,7 +128,7 @@ const _who = SlotDef('who', SlotType.who, 'self', ['self', 'other']);
 const List<BlockDef> _friendly = [
   // --- Events
   BlockDef(id: 'event.start', kind: BlockKind.event, category: 'Events', icon: '⚡', label: 'When the game starts', code: '', callback: 'onStart()'),
-  BlockDef(id: 'event.frame', kind: BlockKind.event, category: 'Events', icon: '⚡', label: 'Every frame', code: '', callback: 'onUpdate(dt)'),
+  BlockDef(id: 'event.frame', kind: BlockKind.event, category: 'Events', icon: '⚡', label: 'Always', code: '', callback: 'onUpdate(dt)'),
   BlockDef(
       id: 'event.every', kind: BlockKind.event, category: 'Events', icon: '⏱', label: 'Every {seconds} seconds', code: '',
       slots: [SlotDef('seconds', SlotType.number, 1)], callback: 'onUpdate(dt)'),
@@ -143,6 +154,10 @@ const List<BlockDef> _friendly = [
       callback: 'onUpdate(dt)'),
   BlockDef(id: 'event.damaged', kind: BlockKind.event, category: 'Events', icon: '💥', label: 'When damaged', code: '', callback: 'onDamaged(amount, source)'),
   BlockDef(id: 'event.dies', kind: BlockKind.event, category: 'Events', icon: '💀', label: 'When it dies', code: '', callback: 'onDeath(killer)'),
+  // Runs after the Platformer Controller moved (rows_generator.dart), only with 'Run and jump' in the logic.
+  BlockDef(
+      id: 'event.jumps', kind: BlockKind.event, category: 'Events', icon: '⤒', label: 'When it jumps', code: '_ctlJumped',
+      callback: 'onUpdate(dt)', requires: ['CharacterController2DComponent']),
   BlockDef(
       id: 'event.button', kind: BlockKind.event, category: 'Events', icon: '🔘', label: 'When UI button {name} is pressed',
       code: 'action == {name}', slots: [SlotDef('name', SlotType.text, 'start')], callback: 'onUIAction(action)'),
@@ -160,6 +175,15 @@ const List<BlockDef> _friendly = [
   BlockDef(
       id: 'cond.grounded', kind: BlockKind.condition, category: 'Conditions', icon: '⏚', label: 'Is on the ground',
       code: 'self.controller.grounded', requires: ['CharacterController2DComponent'], twoDOnly: true),
+  BlockDef(
+      id: 'cond.running', kind: BlockKind.condition, category: 'Conditions', icon: '🏃', label: 'It is running',
+      code: 'self.controller.velocity.x.abs() > 20', requires: ['CharacterController2DComponent']),
+  BlockDef(
+      id: 'cond.inAir', kind: BlockKind.condition, category: 'Conditions', icon: '⤒', label: 'It is in the air',
+      code: '!self.controller.grounded', requires: ['CharacterController2DComponent'], twoDOnly: true),
+  BlockDef(
+      id: 'cond.walking', kind: BlockKind.condition, category: 'Conditions', icon: '🚶', label: 'It is walking',
+      code: 'self.mover.moving', requires: ['TopDownController2DComponent']),
 
   // --- Actions: values
   BlockDef(
@@ -174,13 +198,66 @@ const List<BlockDef> _friendly = [
       slots: [SlotDef('target', SlotType.valueRef, {'logic': 'score'}), SlotDef('amount', SlotType.expression, 1)], needsDt: true),
 
   // --- Actions: movement
+  // The two controls blocks only collect input in their row; the generator
+  // moves the controller once per frame after all rows (rows_generator.dart).
   BlockDef(
-      id: 'act.move', kind: BlockKind.action, category: 'Movement', icon: '→', label: 'Move {x}, {y} pixels per second',
-      code: 'self.x += {x} * dt; self.y += {y} * dt;',
-      slots: [SlotDef('x', SlotType.expression, 100), SlotDef('y', SlotType.expression, 0)], needsDt: true),
+      id: 'act.platformControls', kind: BlockKind.action, category: 'Movement', icon: '🏃', label: 'Run and jump with the keyboard (jump: {jump})',
+      code: '',
+      variantSlot: 'jump',
+      variants: {
+        'Space': '_ctlRun = Input.axis("horizontal");\n'
+            '_ctlJumpHeld = Input.action("jump");\n'
+            '_ctlJumpPressed = Input.actionPressed("jump");',
+        'Space, W or ↑': '_ctlRun = Input.axis("horizontal");\n'
+            '_ctlJumpHeld = Input.action("jump") || Input.action("up");\n'
+            '_ctlJumpPressed = Input.actionPressed("jump") || Input.actionPressed("up");',
+      },
+      slots: [SlotDef('jump', SlotType.choice, 'Space, W or ↑', ['Space', 'Space, W or ↑'])],
+      requires: ['CharacterController2DComponent'], twoDOnly: true,
+      help: "← → or A D to run. On phones: the on-screen joystick and Jump button.\nSpeed and jump height are set in the controller's Inspector card."),
+  BlockDef(
+      id: 'act.topDownControls', kind: BlockKind.action, category: 'Movement', icon: '🚶', label: 'Walk with the arrow keys or WASD',
+      code: '_ctlWalk = Input.move;', requires: ['TopDownController2DComponent'], twoDOnly: true,
+      help: "Arrow keys or W A S D to walk. On phones: the on-screen joystick.\nSpeed is set in the controller's Inspector card."),
+  BlockDef(
+      id: 'act.moveWithKeys', kind: BlockKind.action, category: 'Movement', icon: '✥',
+      label: 'Move with the arrow keys at {speed} pixels a second ({axes})',
+      code: '',
+      variantSlot: 'axes',
+      variants: {
+        'in any direction': 'self.x += Input.direction.x * {speed} * dt;\nself.y += Input.direction.y * {speed} * dt;',
+        'left and right only': 'self.x += Input.direction.x * {speed} * dt;',
+        'up and down only': 'self.y += Input.direction.y * {speed} * dt;',
+      },
+      slots: [
+        SlotDef('speed', SlotType.expression, 200),
+        SlotDef('axes', SlotType.choice, 'in any direction', ['in any direction', 'left and right only', 'up and down only']),
+      ],
+      needsDt: true, twoDOnly: true,
+      help: 'Arrow keys or W A S D, or the on-screen joystick on phones. It goes through walls: for walls, use a controller.'),
+  BlockDef(
+      id: 'act.dirMove', kind: BlockKind.action, category: 'Movement', icon: '→', label: 'Keep moving {direction} at {speed} pixels a second',
+      code: '',
+      variantSlot: 'direction',
+      variants: {
+        'left': 'self.x -= {speed} * dt;',
+        'right': 'self.x += {speed} * dt;',
+        'up': 'self.y -= {speed} * dt;',
+        'down': 'self.y += {speed} * dt;',
+      },
+      slots: [SlotDef('direction', SlotType.choice, 'left', ['left', 'right', 'up', 'down']), SlotDef('speed', SlotType.expression, 100)],
+      needsDt: true, twoDOnly: true),
   BlockDef(
       id: 'act.setPos', kind: BlockKind.action, category: 'Movement', icon: '⌖', label: 'Set position to {x}, {y}',
       code: 'self.x = {x}; self.y = {y};', slots: [SlotDef('x', SlotType.expression, 0), SlotDef('y', SlotType.expression, 0)]),
+  BlockDef(
+      id: 'act.move', kind: BlockKind.action, category: 'Movement', icon: '↘', label: 'Move {x} across and {y} down each second',
+      code: 'self.x += {x} * dt; self.y += {y} * dt;',
+      slots: [SlotDef('x', SlotType.expression, 100), SlotDef('y', SlotType.expression, 0)], needsDt: true),
+  BlockDef(
+      id: 'act.faceRun', kind: BlockKind.action, category: 'Movement', icon: '⇆', label: "Face the way it's running",
+      code: 'if (self.controller.velocity.x.abs() > 1) self.sprite.flipX = self.controller.velocity.x < 0;',
+      requires: ['CharacterController2DComponent', 'FlameSpriteComponent']),
 
   // --- Actions: look and sound
   BlockDef(
@@ -224,6 +301,9 @@ const List<BlockDef> _friendly = [
       code: 'loadValue({key}, {fallback})', slots: [SlotDef('key', SlotType.text, 'best'), SlotDef('fallback', SlotType.expression, 0)]),
   BlockDef(id: 'val.selfX', kind: BlockKind.value, category: 'Numbers', icon: 'x', label: 'My x', code: 'self.x'),
   BlockDef(id: 'val.selfY', kind: BlockKind.value, category: 'Numbers', icon: 'y', label: 'My y', code: 'self.y'),
+  BlockDef(
+      id: 'val.count', kind: BlockKind.value, category: 'Numbers', icon: '#', label: 'Number of {tag} objects',
+      code: 'findAll({tag}).length', slots: [SlotDef('tag', SlotType.tag, 'coin')]),
 ];
 
 class BlockCatalog {
@@ -249,14 +329,21 @@ class BlockCatalog {
   }
 
   /// The blocks that make sense on [e]: blocks whose required components are
-  /// missing are left out. 2D-only blocks stay in (the tray greys them out
-  /// on objects that aren't 2D).
-  List<BlockDef> forObject(EmberEntity e) {
+  /// missing are left out, unless every missing one is in [addable] (the
+  /// editor adds those when the block is dropped). 2D-only blocks stay in
+  /// (the tray greys them out on objects that aren't 2D).
+  List<BlockDef> forObject(EmberEntity e, {Set<String> addable = const {}}) {
     final have = {for (final c in e.components) c.runtimeType.toString()};
     return [
       for (final b in [..._friendly, ...auto])
-        if (b.requires.every(have.contains)) b,
+        if (b.requires.every((r) => have.contains(r) || addable.contains(r))) b,
     ];
+  }
+
+  /// The components [def] needs that [e] doesn't have.
+  static List<String> missingOn(BlockDef def, EmberEntity e) {
+    final have = {for (final c in e.components) c.runtimeType.toString()};
+    return [for (final r in def.requires) if (!have.contains(r)) r];
   }
 
   /// True if [e] is a 2D object (has a Transform 2D).
