@@ -21,6 +21,9 @@ const _keywords = {
   'true': T.kTrue, 'false': T.kFalse, 'null': T.kNull, 'void': T.kVoid,
 };
 
+/// Words Ember Script keeps for itself (not usable as names).
+Set<String> get emberKeywords => _keywords.keys.toSet();
+
 /// A `${...}` or `$name` part of a string, kept as source for the parser.
 class InterpolationSource {
   final String code;

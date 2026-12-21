@@ -10,6 +10,10 @@ import '../../core/game_script.dart';
 import '../../logic/logic_files.dart';
 import '../../logic/logic_history.dart';
 import '../../logic/rows_model.dart';
+import '../../logic/rows_generator.dart';
+import '../../scripting/game_values.dart';
+import '../../scripting/script_library.dart';
+import '../history.dart';
 import '../hub/project_manifest.dart';
 import '../script/script_workspace.dart';
 import '../shortcuts/editor_shortcuts.dart';
@@ -90,7 +94,8 @@ class _LogicPanelState extends State<LogicPanel> {
   final FocusNode _focus = FocusNode(debugLabel: 'Logic panel');
   _Mode _mode = _Mode.rows;
   String? _chosen;
-  Map<String, String> _problems = const {};
+  /// The last generation: its key, problems by element, and line → element map.
+  (String, Map<String, String>, Map<int, String>)? _generated;
   bool _startRowChangedWhilePlaying = false;
 
   @override
@@ -121,11 +126,13 @@ class _LogicPanelState extends State<LogicPanel> {
   String _startRows(RowsDoc d) =>
       jsonEncode([for (final r in d.rows) if (r.event.blockId == 'event.start') r.toJson()]);
 
+  /// Undo steps are kept per project and file: another project's `Coin.rows` is another file.
+  static String historyKey(EmberProject p, String file) => '${p.id}::$file';
+
   void _changed(EmberProject p, String file, RowsDoc before, RowsDoc after) {
-    final problems = LogicFiles.save(p, file, after);
-    LogicHistory.instance.record(file, p.scripts[file]!);
+    LogicFiles.save(p, file, after);
+    LogicHistory.instance.record(historyKey(p, file), p.scripts[file]!);
     setState(() {
-      _problems = {for (final pr in problems) pr.elementId: pr.message};
       if (_playing && _startRows(before) != _startRows(after)) _startRowChangedWhilePlaying = true;
     });
   }
@@ -134,8 +141,23 @@ class _LogicPanelState extends State<LogicPanel> {
     if (json == null) return;
     final r = RowsDoc.parse(json);
     if (r is! RowsLoaded) return;
-    final problems = LogicFiles.save(p, file, r.doc);
-    setState(() => _problems = {for (final pr in problems) pr.elementId: pr.message});
+    LogicFiles.save(p, file, r.doc);
+    setState(() {});
+  }
+
+  /// The problems of [doc] by row or block id (blocks that can't become code,
+  /// and the script's compile error), worked out whenever the logic is shown.
+  Map<String, String> _problemsOf(EmberProject p, String file, RowsDoc doc, String text) {
+    final key = '${p.id}::$file::${GameValues.instance.all.map((v) => v.name).join(',')}::$text';
+    if (_generated?.$1 != key) {
+      final traced = generateRows(doc, logicName: LogicFiles.displayName(file), trace: true);
+      _generated = (key, {for (final pr in traced.problems) pr.elementId: pr.message}, traced.lineToElement);
+    }
+    final (_, found, lines) = _generated!;
+    final problems = {...found};
+    final error = EmberScripts.instance.compileError(LogicFiles.scriptOf(file));
+    if (error != null) problems[lines[error.line] ?? 'script'] = error.message;
+    return problems;
   }
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event, EmberProject p, String? file) {
@@ -145,11 +167,11 @@ class _LogicPanelState extends State<LogicPanel> {
     final shift = HardwareKeyboard.instance.isShiftPressed;
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.keyZ && !shift) {
-      _restore(p, file, LogicHistory.instance.undo(file));
+      _restore(p, file, LogicHistory.instance.undo(historyKey(p, file)));
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.keyY || (key == LogicalKeyboardKey.keyZ && shift)) {
-      _restore(p, file, LogicHistory.instance.redo(file));
+      _restore(p, file, LogicHistory.instance.redo(historyKey(p, file)));
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
@@ -318,20 +340,35 @@ class _LogicPanelState extends State<LogicPanel> {
       );
     }
     final doc = (loaded as RowsLoaded).doc;
-    LogicHistory.instance.record(file, text!);
+    LogicHistory.instance.record(historyKey(p, file), text!);
     if (_mode == _Mode.script) return _scriptView(p, file);
-    return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      SizedBox(width: 230, child: BlockTray(target: e)),
-      const VerticalDivider(width: 1, color: EmberTheme.borderSubtle),
-      Expanded(
-        child: RowsEditor(
-          logicFile: file,
-          doc: doc,
-          readOnly: false,
-          problems: _problems,
-          target: e,
-          onChanged: (d) => _changed(p, file, doc, d),
+    final problems = _problemsOf(p, file, doc, text);
+    final ids = {for (final r in doc.rows) ...[r.id, for (final b in r.blocks) b.id]};
+    final loose = [for (final e in problems.entries) if (!ids.contains(e.key)) e.value];
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (loose.isNotEmpty)
+        Container(
+          key: const Key('logic-problem-banner'),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          color: EmberTheme.accentRed.withValues(alpha: 0.18),
+          child: Text("This logic's script doesn't run: ${loose.join(' · ')}",
+              style: const TextStyle(fontSize: 11, color: EmberTheme.textPrimary)),
         ),
+      Expanded(
+        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          SizedBox(width: 230, child: BlockTray(target: e)),
+          const VerticalDivider(width: 1, color: EmberTheme.borderSubtle),
+          Expanded(
+            child: RowsEditor(
+              logicFile: file,
+              doc: doc,
+              readOnly: false,
+              problems: problems,
+              target: e,
+              onChanged: (d) => _changed(p, file, doc, d),
+            ),
+          ),
+        ]),
       ),
     ]);
   }
@@ -365,7 +402,7 @@ class _LogicPanelState extends State<LogicPanel> {
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: EmberTheme.surfacePanel,
-        content: const Text('Turn this logic into an Ember Script you edit by hand? The rows will be removed. A backup is kept.',
+        content: const Text('Turn this logic into an Ember Script you edit by hand? The rows will be removed and scene undo starts over. A backup is kept.',
             style: TextStyle(fontSize: 12)),
         actions: [
           TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Cancel')),
@@ -374,8 +411,12 @@ class _LogicPanelState extends State<LogicPanel> {
       ),
     );
     if (ok != true) return;
+    // Convert to code can't be undone through the scene history (spec): steps
+    // from before it would point objects back at the removed logic.
+    EditorHistory.instance.flush();
     final code = LogicFiles.convertToCode(p, file);
-    LogicHistory.instance.clear(file);
+    EditorHistory.instance.clear();
+    LogicHistory.instance.clear(historyKey(p, file));
     ScriptWorkspaceController.instance.open(code); // edit it by hand from now on
     if (mounted) setState(() => _mode = _Mode.rows);
   }

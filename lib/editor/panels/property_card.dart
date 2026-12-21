@@ -27,6 +27,9 @@ class GenericComponentCard extends StatelessWidget {
   final Widget? header;
   final Widget? footer;
 
+  /// Shows the properties without letting them change (e.g. during Play).
+  final bool readOnly;
+
   const GenericComponentCard({
     super.key,
     required this.component,
@@ -36,6 +39,7 @@ class GenericComponentCard extends StatelessWidget {
     this.properties,
     this.header,
     this.footer,
+    this.readOnly = false,
   });
 
   @override
@@ -53,10 +57,18 @@ class GenericComponentCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           ?header,
-          for (final p in props) ...[
-            _buildProperty(p),
-            const SizedBox(height: 6),
-          ],
+          IgnorePointer(
+            ignoring: readOnly,
+            child: Opacity(
+              opacity: readOnly ? 0.55 : 1,
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                for (final p in props) ...[
+                  _buildProperty(p),
+                  const SizedBox(height: 6),
+                ],
+              ]),
+            ),
+          ),
           ?footer,
         ],
       ),

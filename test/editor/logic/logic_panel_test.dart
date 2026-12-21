@@ -8,6 +8,7 @@ import 'package:ember_engine/core/event_bus.dart';
 import 'package:ember_engine/core/game_script.dart';
 import 'package:ember_engine/core/scene.dart';
 import 'package:ember_engine/core/transform2d.dart';
+import 'package:ember_engine/editor/history.dart';
 import 'package:ember_engine/editor/hub/project_manifest.dart';
 import 'package:ember_engine/editor/logic/game_values_dialog.dart';
 import 'package:ember_engine/editor/logic/logic_panel.dart';
@@ -242,6 +243,152 @@ void main() {
     await tester.pumpAndSettle();
     expect(p.scripts.containsKey('Coin.rows'), isFalse);
     expect(opened, ['Coin.ember']);
+  });
+
+  // --- Final review fixes ---
+
+  testWidgets('undo history belongs to its project: Ctrl+Z never brings in another project\'s rows', (tester) async {
+    coinWithLogic();
+    await pumpPanel(tester);
+    await tester.tap(find.byKey(const Key('row-menu-r1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Turn off'));
+    await tester.pumpAndSettle();
+
+    // Another project with its own Coin.rows (same name), opened in the same editor
+    final other = EmberProject(id: 'q', name: 'Q')..scenes['Main'] = EmberScene(name: 'Main');
+    final d = oneRow()..rows.single.comment = 'from Q';
+    LogicFiles.save(other, 'Coin.rows', d);
+    final qCoin = thing('Coin');
+    LogicFiles.attach(qCoin, 'Coin.rows');
+    final qScene = other.scenes['Main']!..addEntity(qCoin);
+    engine.loadScene(qScene);
+    engine.selectEntity(qCoin);
+    final before = other.scripts['Coin.rows'];
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: LogicPanel(engine: engine, project: other))));
+    await tester.pump();
+    await tester.tap(find.text('ROW 1'));
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(other.scripts['Coin.rows'], before);
+  });
+
+  testWidgets('problem markers show when a logic opens, and only on that logic', (tester) async {
+    final file = LogicFiles.create(p, 'Coin');
+    final d = RowsDoc();
+    d.rows.add(EventRow(id: d.newId('r'), event: BlockUse(id: d.newId('b'), blockId: 'event.start'), actions: [
+      BlockUse(id: d.newId('b'), blockId: 'act.add', args: {'amount': 1, 'target': {'game': 'gone'}}),
+    ]));
+    LogicFiles.save(p, file, d);
+    final coin = thing('Coin');
+    LogicFiles.attach(coin, file);
+    scene.addEntity(coin);
+    final hero = thing('Hero');
+    final heroFile = LogicFiles.create(p, 'Hero');
+    final h = RowsDoc();
+    h.rows.add(EventRow(id: h.newId('r'), event: BlockUse(id: h.newId('b'), blockId: 'event.start'), actions: [
+      BlockUse(id: h.newId('b'), blockId: 'act.sound', args: {'sound': 'coin', 'volume': 1}),
+    ]));
+    LogicFiles.save(p, heroFile, h);
+    LogicFiles.attach(hero, heroFile);
+    scene.addEntity(hero);
+
+    engine.selectEntity(coin);
+    await pumpPanel(tester);
+    expect(find.byKey(const Key('chip-problem-b3')), findsOneWidget, reason: 'shown without any edit');
+    engine.selectEntity(hero);
+    await tester.pump();
+    expect(find.byKey(const Key('chip-problem-b3')), findsNothing, reason: "Coin's problem is not shown on Hero");
+  });
+
+  testWidgets('logic value names cannot be reserved words', (tester) async {
+    coinWithLogic();
+    await pumpPanel(tester);
+    final before = p.scripts['Coin.rows'];
+    await tester.tap(find.byKey(const Key('logic-values')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add value'));
+    await tester.pump();
+    await tester.enterText(find.byKey(const Key('logic-value-name')), 'if');
+    await tester.tap(find.text('Save'));
+    await tester.pump();
+    expect(find.textContaining('reserved'), findsOneWidget);
+    expect(p.scripts['Coin.rows'], before);
+  });
+
+  testWidgets('a problem that belongs to no block is shown in a banner', (tester) async {
+    final file = LogicFiles.create(p, 'Coin');
+    final d = oneRow()..values.add(const LogicValue(name: 'while', type: GameValueType.number, initial: 1));
+    LogicFiles.save(p, file, d);
+    final coin = thing('Coin');
+    LogicFiles.attach(coin, file);
+    scene.addEntity(coin);
+    engine.selectEntity(coin);
+    await pumpPanel(tester);
+    expect(find.byKey(const Key('logic-problem-banner')), findsOneWidget);
+  });
+
+  testWidgets('during Play, Add → Logic and the Logic card values are locked', (tester) async {
+    tester.view.physicalSize = const Size(1400, 2000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final coin = coinWithLogic();
+    ProjectSession.instance.begin(p, content: () => {});
+    engine.selectEntity(coin);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Align(alignment: Alignment.topRight, child: InspectorPanel(engine: engine)))));
+    await tester.pump();
+    engine.play();
+    engine.pause();
+    await tester.pump();
+    await tester.tap(find.byTooltip('Add Component'));
+    await tester.pump(const Duration(milliseconds: 500)); // the engine ticks while paused: no pumpAndSettle
+    final item = tester.widget<PopupMenuItem<String>>(find.ancestor(of: find.textContaining('Logic (no code)'), matching: find.byType(PopupMenuItem<String>)));
+    expect(item.enabled, isFalse);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byKey(const Key('logic-values-locked')), findsOneWidget);
+    engine.stop();
+    ProjectSession.instance.end();
+    await tester.pump();
+  });
+
+  testWidgets('Make unique shows when another scene of the project uses the same logic', (tester) async {
+    tester.view.physicalSize = const Size(1400, 2000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final coin = coinWithLogic();
+    final level2 = EmberScene(name: 'Level 2');
+    final other = thing('Coin');
+    LogicFiles.attach(other, 'Coin.rows');
+    level2.addEntity(other);
+    p.scenes['Level 2'] = level2;
+    ProjectSession.instance.begin(p, content: () => {});
+    engine.selectEntity(coin);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Align(alignment: Alignment.topRight, child: InspectorPanel(engine: engine)))));
+    await tester.pump();
+    expect(find.byKey(const Key('logic-make-unique')), findsOneWidget);
+    ProjectSession.instance.end();
+  });
+
+  testWidgets('scene undo right after Convert to code never points objects at the removed script', (tester) async {
+    final coin = coinWithLogic();
+    EditorHistory.instance.attach(engine);
+    addTearDown(EditorHistory.instance.detach);
+    EditorHistory.instance.clear();
+    coin.name = 'Coin!'; // an ordinary scene edit before converting
+    EditorHistory.instance.flush();
+    await pumpPanel(tester);
+    await tester.tap(find.byKey(const Key('logic-mode-script')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Convert to code'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, 'Convert to code').last);
+    await tester.pumpAndSettle();
+    EditorHistory.instance.undo();
+    final names = engine.activeScene.allEntities.expand((e) => e.getComponents<ScriptComponent>()).map((c) => c.scriptName);
+    expect(names, isNot(contains('Coin.rows.ember')));
   });
 
   test('with the Logic tab open the game view keeps at least 30% and 180 px', () {

@@ -15,6 +15,7 @@ import 'panels/project_settings_dialog.dart';
 import 'mobile/virtual_joystick.dart';
 import '../core/touch_layout.dart';
 import '../logic/logic_files.dart';
+import '../logic/logic_history.dart';
 import '../logic/logic_trace.dart';
 import 'panels/bottom_drawer.dart';
 import 'panels/command_palette.dart';
@@ -317,6 +318,7 @@ class _EmberEditorAppState extends State<EmberEditorApp> {
     setState(() => _editingSceneName = name);
     _engine.loadScene(EmberScene.fromJson(project.scenes[name]!.toJson()));
     EditorHistory.instance.clear();
+    LogicHistory.instance.clear();
     ProjectSession.instance.markRecovered();
     _notify('Restored unsaved work from $when — save to keep it');
   }
@@ -527,6 +529,7 @@ class _EmberEditorAppState extends State<EmberEditorApp> {
       _engine.setMode(targetMode);
       _engine.loadScene(project.activeScene);
       EditorHistory.instance.clear(); // steps from another project must not apply here
+      LogicHistory.instance.clear();
       _engine.preserveSceneOnModeSwitch = true;
       _screenMode = EditorScreenMode.editor;
     });

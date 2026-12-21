@@ -10,9 +10,15 @@ import '../hub/project_manifest.dart';
 import '../project_session.dart';
 import '../theme/ember_theme.dart';
 import 'code_editor.dart';
+import '../../logic/logic_files.dart';
+import '../../scripting/game_values.dart';
+import '../logic/logic_panel.dart';
 
 /// Lets other panels (e.g. the Inspector's "Edit script") open a file in the
 /// Script workspace.
+/// Files the Script workspace leaves to the Logic tab and the Game values window.
+bool isLogicFile(String file) => LogicFiles.isLogicFile(file) || LogicFiles.isLogicScript(file) || file == GameValues.fileName;
+
 class ScriptWorkspaceController extends ChangeNotifier {
   static final ScriptWorkspaceController instance = ScriptWorkspaceController._();
   ScriptWorkspaceController._();
@@ -21,6 +27,11 @@ class ScriptWorkspaceController extends ChangeNotifier {
   int pendingLine = 0;
 
   void open(String file, {int line = 0}) {
+    if (isLogicFile(file)) {
+      // Logic is edited as rows; its generated script is view-only there.
+      LogicTabRequest.instance.open(LogicFiles.isLogicScript(file) ? LogicFiles.logicFileOf(file) : file);
+      return;
+    }
     pendingFile = file;
     pendingLine = line;
     notifyListeners();
@@ -124,14 +135,14 @@ class ScriptWorkspaceState extends State<ScriptWorkspace> {
   }
 
   void _openFirst() {
-    final ember = _files.keys.where(EmberScripts.isScriptFile).toList()..sort();
+    final ember = _files.keys.where((f) => EmberScripts.isScriptFile(f) && !isLogicFile(f)).toList()..sort();
     if (ember.isNotEmpty) openFile(ember.first);
   }
 
   // --- Files ---
 
   void openFile(String file) {
-    if (!_files.containsKey(file)) return;
+    if (!_files.containsKey(file) || isLogicFile(file)) return;
     _controllers.putIfAbsent(file, () {
       final c = EmberCodeController(text: _files[file]);
       c.addListener(() => _onEdited(file, c));
@@ -474,8 +485,8 @@ class ScriptWorkspaceState extends State<ScriptWorkspace> {
       );
 
   Widget _fileList() {
-    final ember = _files.keys.where(EmberScripts.isScriptFile).toList()..sort();
-    final notes = _files.keys.where((f) => !EmberScripts.isScriptFile(f)).toList()..sort();
+    final ember = _files.keys.where((f) => EmberScripts.isScriptFile(f) && !isLogicFile(f)).toList()..sort();
+    final notes = _files.keys.where((f) => !EmberScripts.isScriptFile(f) && !isLogicFile(f)).toList()..sort();
     final users = <String, int>{};
     for (final e in widget.engine.activeScene.allEntities) {
       for (final c in e.components.whereType<ScriptComponent>()) {

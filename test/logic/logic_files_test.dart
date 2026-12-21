@@ -190,4 +190,14 @@ void main() {
     engine.stop();
     expect(p.scripts['Coin.rows.ember'], contains('n += 10;'));
   });
+
+  test('syncAll keeps going past a logic that cannot be generated', () {
+    p.scripts['Bad.rows'] = '{"format":"ember-rows","version":1,"style":"rows","nextId":5,"values":[],"rows":[{"id":"r1",'
+        '"event":{"id":"b1","block":"event.start","args":{}},"conditions":[],"anyOf":false,"otherwise":[],"enabled":true,"comment":"",'
+        '"actions":[{"id":"b2","block":"act.setPos","args":{"x":{"block":{"block":"val.selfX"}},"y":0}}]}]}';
+    final good = LogicFiles.create(p, 'Good');
+    p.scripts.remove(LogicFiles.scriptOf(good));
+    LogicFiles.syncAll(p);
+    expect(p.scripts[LogicFiles.scriptOf(good)], isNotNull);
+  });
 }

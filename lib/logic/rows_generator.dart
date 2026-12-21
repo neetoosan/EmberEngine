@@ -165,7 +165,12 @@ String renderSlot(
         case final Map m when m['formula'] is String:
           return _formula(m['formula'] as String);
         case final Map m when m['block'] is Map:
-          final use = BlockUse.fromJson(m['block']);
+          final BlockUse use;
+          try {
+            use = BlockUse.fromJson(m['block']);
+          } on FormatException {
+            throw SlotRenderError('"${slot.name}" holds a damaged value block.');
+          }
           final def = (catalog ?? BlockCatalog.instance).byId(use.blockId);
           if (def == null || def.kind != BlockKind.value) throw SlotRenderError('Unknown value block "${use.blockId}".');
           return _fill(def, use, (s, x) => renderSlot(s, x, gameValues: gameValues, logicValues: logicValues, hasOther: hasOther, catalog: catalog));
@@ -359,16 +364,23 @@ GeneratedScript generateRows(RowsDoc doc, {required String logicName, bool trace
         body(1);
         lines.add(('}', row.id));
       case 'event.reaches':
-        final v = '_was_${row.id}';
-        state.add('var $v = false;');
-        lines.add(('if ($guard) {', row.id));
-        lines.add(('  if (!$v) {', row.id));
-        lines.add(('    $v = true;', row.id));
-        body(2);
-        lines.add(('  }', row.id));
-        lines.add(('} else {', row.id));
-        lines.add(('  $v = false;', row.id));
+        // Fires when the value arrives at the target from either side (counting
+        // up or down), never just because it already is past it.
+        final was = '_was_${row.id}', now = '_now_${row.id}';
+        String value, target;
+        try {
+          value = renderSlot(event.slot('value')!, row.event.args['value'], gameValues: gameValues, logicValues: logicValues, catalog: cat);
+          target = renderSlot(event.slot('target')!, row.event.args['target'], gameValues: gameValues, logicValues: logicValues, catalog: cat);
+        } on SlotRenderError catch (e) {
+          problems.add(GenerationProblem(row.event.id, e.message));
+          continue;
+        }
+        state.add('var $was = null;');
+        lines.add(('var $now = $value;', row.id));
+        lines.add(('if ($was != null && (($was < $target && $now >= $target) || ($was > $target && $now <= $target))) {', row.id));
+        body(1);
         lines.add(('}', row.id));
+        lines.add(('$was = $now;', row.id));
       default:
         if (guard.isEmpty) {
           body(0);

@@ -1436,8 +1436,11 @@ class _InspectorPanelState extends State<InspectorPanel> {
         final project = ProjectSession.instance.project;
         final playing = widget.engine.playState != PlayState.stopped;
         final owner = widget.engine.selectedEntity;
-        final shared = widget.engine.activeScene.allEntities.any((e) =>
-            e != owner && e.getComponents<ScriptComponent>().any((c) => c.scriptName == script.scriptName));
+        // Every scene of the project counts (the open one as it is being edited)
+        final active = widget.engine.activeScene;
+        final scenes = [active, ...?project?.scenes.entries.where((s) => s.key != active.name).map((s) => s.value)];
+        final shared = scenes.expand((s) => s.allEntities).any((e) =>
+            e.id != owner?.id && e.getComponents<ScriptComponent>().any((c) => c.scriptName == script.scriptName));
         Widget makeUnique() {
           final button = TextButton(
             key: const Key('logic-make-unique'),
@@ -1463,6 +1466,10 @@ class _InspectorPanelState extends State<InspectorPanel> {
           title: 'Logic · ${LogicFiles.displayName(file)}',
           icon: Icons.account_tree_outlined,
           properties: script.inspectableProperties.where((p) => p.name.startsWith('var:')).toList(),
+          readOnly: playing,
+          header: playing
+              ? const Text(stopToChange, key: Key('logic-values-locked'), style: TextStyle(fontSize: 10, color: EmberTheme.textMuted))
+              : null,
           footer: footer,
           onChanged: () => setState(() {}),
         );
@@ -1647,7 +1654,7 @@ class _InspectorPanelState extends State<InspectorPanel> {
             break;
           case 'Logic':
             final project = ProjectSession.instance.project;
-            if (project != null) showAddLogicDialog(context, project, entity).then((_) => mounted ? setState(() {}) : null);
+            if (project != null && widget.engine.playState == PlayState.stopped) showAddLogicDialog(context, project, entity).then((_) => mounted ? setState(() {}) : null);
             break;
           case 'Camera2D':
             if (!entity.hasComponent<Transform2DComponent>()) entity.addComponent(Transform2DComponent());
@@ -1704,7 +1711,7 @@ class _InspectorPanelState extends State<InspectorPanel> {
         }
         setState(() {});
       },
-      itemBuilder: (context) => const [
+      itemBuilder: (context) => [
         PopupMenuItem(enabled: false, child: Text('--- 3D Subsystems ---', style: TextStyle(fontSize: 10, color: EmberTheme.textMuted))),
         PopupMenuItem(value: 'MeshRenderer3D', child: Text('Mesh Renderer 3D', style: TextStyle(fontSize: 11))),
         PopupMenuItem(value: 'Model3D', child: Text('Model 3D (.glb / .gltf)', style: TextStyle(fontSize: 11))),
@@ -1745,7 +1752,12 @@ class _InspectorPanelState extends State<InspectorPanel> {
         PopupMenuItem(enabled: false, child: Text('--- Core Subsystems ---', style: TextStyle(fontSize: 10, color: EmberTheme.textMuted))),
         PopupMenuItem(value: 'AudioSource', child: Text('Audio Source', style: TextStyle(fontSize: 11))),
         PopupMenuItem(value: 'Script', child: Text('Gameplay Script', style: TextStyle(fontSize: 11))),
-        PopupMenuItem(value: 'Logic', child: Text('Logic (no code)', style: TextStyle(fontSize: 11))),
+        PopupMenuItem(
+          value: 'Logic',
+          enabled: widget.engine.playState == PlayState.stopped,
+          child: Text(widget.engine.playState == PlayState.stopped ? 'Logic (no code)' : 'Logic (no code) — $stopToChange',
+              style: const TextStyle(fontSize: 11)),
+        ),
       ],
       child: Container(
         height: 28,

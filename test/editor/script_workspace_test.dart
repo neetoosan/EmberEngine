@@ -16,6 +16,8 @@ import 'package:ember_engine/editor/script/script_workspace.dart';
 import 'package:ember_engine/scripting/parser.dart';
 import 'package:ember_engine/scripting/script_library.dart';
 import 'package:ember_engine/scripting/templates.dart';
+import 'package:ember_engine/editor/logic/logic_panel.dart';
+import 'package:ember_engine/logic/logic_files.dart';
 
 EmberEngine get engine => EmberEngine.instance;
 
@@ -183,5 +185,22 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(find.byType(ScriptCodeEditor).hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('logic files are not edited in the Script workspace: opening one shows the Logic tab', (tester) async {
+    final project = EmberProject(id: 'p', name: 'P')..scenes['Main'] = EmberScene(name: 'Main');
+    project.scripts['a.ember'] = 'var x = 1;';
+    LogicFiles.create(project, 'Coin');
+    await pumpWorkspace(tester, project);
+    expect(find.text('Coin.rows.ember'), findsNothing);
+    expect(find.text('Coin.rows'), findsNothing);
+    var asked = <String?>[];
+    void listener() => asked.add(LogicTabRequest.instance.file);
+    LogicTabRequest.instance.addListener(listener);
+    addTearDown(() => LogicTabRequest.instance.removeListener(listener));
+    ScriptWorkspaceController.instance.open('Coin.rows.ember');
+    await tester.pump();
+    expect(asked, ['Coin.rows']);
+    expect(find.text('Coin.rows.ember'), findsNothing, reason: 'no editor tab for it');
   });
 }

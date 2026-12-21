@@ -3,7 +3,9 @@ import 'package:flutter/material.dart';
 import '../../editor/hub/project_manifest.dart';
 import '../../logic/logic_files.dart';
 import '../../logic/rows_model.dart';
+import '../../scripting/api.dart';
 import '../../scripting/game_values.dart';
+import '../../scripting/lexer.dart';
 import '../theme/ember_theme.dart';
 
 class _Draft {
@@ -99,6 +101,13 @@ class ValuesDialog extends StatefulWidget {
   State<ValuesDialog> createState() => _ValuesDialogState();
 }
 
+/// Names a value can't have: Ember Script's own words and globals.
+final Set<String> _reserved = {
+  ...emberKeywords,
+  'self', 'other', 'dt', 'Game', 'Input', 'amount', 'source', 'killer', 'action',
+  for (final e in ScriptApi.globals) e.name,
+};
+
 class _ValuesDialogState extends State<ValuesDialog> {
   late final List<_Draft> _rows = [
     for (final v in widget.values) _Draft(v.name, '${v.initial}', v.type, v.lifetime),
@@ -120,6 +129,10 @@ class _ValuesDialogState extends State<ValuesDialog> {
       final name = r.name.text.trim();
       if (!RegExp(r'^[A-Za-z_]\w*$').hasMatch(name)) {
         setState(() => _error = '"$name" can\'t be a name: use letters, numbers and _, starting with a letter.');
+        return;
+      }
+      if (name.startsWith('_') || _reserved.contains(name)) {
+        setState(() => _error = '"$name" is a reserved word in Ember Script. Pick another name.');
         return;
       }
       if (!names.add(name)) {

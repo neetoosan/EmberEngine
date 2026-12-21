@@ -77,8 +77,12 @@ class LogicFiles {
       final r = RowsDoc.parse(p.scripts[file]!);
       if (r is! RowsLoaded) continue;
       final name = displayName(file);
-      p.scripts[scriptOf(file)] = generateRows(r.doc, logicName: name).source;
-      EmberScripts.instance.update(scriptOf(file), generateRows(r.doc, logicName: name, trace: true).source);
+      try {
+        p.scripts[scriptOf(file)] = generateRows(r.doc, logicName: name).source;
+        EmberScripts.instance.update(scriptOf(file), generateRows(r.doc, logicName: name, trace: true).source);
+      } catch (_) {
+        // A logic that can't be generated keeps its last script; the Doctor and the Logic tab show it.
+      }
     }
   }
 

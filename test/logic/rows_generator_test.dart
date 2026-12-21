@@ -197,6 +197,22 @@ void main() {
     expect(scriptOf(e).field('hits'), 1);
   });
 
+  test('"when value reaches" also works counting down, and not on the first frame', () {
+    final d = RowsDoc()
+      ..values.add(const LogicValue(name: 'lives', type: GameValueType.number, initial: 3))
+      ..values.add(const LogicValue(name: 'overs', type: GameValueType.number, initial: 0));
+    d.rows.add(EventRow(id: d.newId('r'), event: use(d, 'event.frame'), actions: [use(d, 'act.addPerSecond', {'target': {'logic': 'lives'}, 'amount': -1})]));
+    d.rows.add(EventRow(id: d.newId('r'), event: use(d, 'event.reaches', {'value': {'logic': 'lives'}, 'target': 0}), actions: [use(d, 'act.add', {'amount': 1, 'target': {'logic': 'overs'}})]));
+    runScript('L.rows.ember', generateRows(d, logicName: 'L').source);
+    final e = box('L', Vector2.zero(), script: 'L.rows.ember');
+    engine.loadScene(EmberScene()..addEntity(e));
+    engine.step();
+    frames(60);
+    expect(scriptOf(e).field('overs'), 0, reason: 'lives is 3, then 2: it has not reached 0');
+    frames(150);
+    expect(scriptOf(e).field('overs'), 1, reason: 'reached 0 once, then kept going down');
+  });
+
   RowsDoc waitDoc(String mode, {required bool onlyFirstSecond}) {
     final d = RowsDoc()
       ..values.add(const LogicValue(name: 't', type: GameValueType.number, initial: 0))
@@ -242,5 +258,15 @@ void main() {
     final lines = g.source.split('\n');
     final i = lines.indexWhere((l) => l.contains('Game.data["score"] += 1;'));
     expect(g.lineToElement[i + 1], 'b3');
+  });
+
+  test('a structurally damaged nested block is a problem, not a crash', () {
+    final r = RowsDoc.parse('{"format":"ember-rows","version":1,"style":"rows","nextId":5,"values":[],"rows":[{"id":"r1",'
+        '"event":{"id":"b1","block":"event.start","args":{}},"conditions":[],"anyOf":false,"otherwise":[],"enabled":true,"comment":"",'
+        '"actions":[{"id":"b2","block":"act.setPos","args":{"x":{"block":{"block":"val.selfX"}},"y":0}}]}]}');
+    final doc = r is RowsLoaded ? r.doc : null;
+    if (doc == null) return; // refusing the file at parse time is also fine
+    final g = generateRows(doc, logicName: 'Broken');
+    expect(g.problems.map((p) => p.elementId), contains('b2'));
   });
 }
