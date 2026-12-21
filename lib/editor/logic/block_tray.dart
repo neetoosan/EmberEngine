@@ -13,7 +13,7 @@ class BlockDragData {
 }
 
 /// The tray label: slots shown as `[name]`.
-String trayLabel(BlockDef def) => def.label.replaceAllMapped(RegExp(r'\{(\w+)\}'), (m) => '[${m[1]}]');
+String trayLabel(BlockDef def) => def.trayText ?? def.label.replaceAllMapped(RegExp(r'\{(\w+)\}'), (m) => '[${m[1]}]');
 
 /// The blocks the tray offers for [target] (null: every block). Only 2D
 /// objects are offered blocks whose (2D) components dropping them adds.

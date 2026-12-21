@@ -6,6 +6,7 @@ import '../core/crash_reporter.dart';
 import '../core/game_script.dart';
 import '../core/version.dart';
 import '../logic/block_catalog.dart';
+import '../logic/game_states.dart';
 import '../logic/logic_files.dart';
 import '../logic/rows_generator.dart';
 import '../logic/rows_model.dart';
@@ -100,7 +101,8 @@ class ProjectDoctor {
   /// Sprite path used when no image was picked (drawn as a placeholder box on purpose).
   static const String placeholderSprite = 'assets/sprites/default_character.png';
 
-  /// Runs every check. [onOpenScript] and [onSave] become "fix" buttons.
+  /// Runs every check. [onOpenScript], [onSave], [onOpenSettings] and
+  /// [onOpenGameValues] become "fix" buttons.
   /// [assetExists] and [checkExports] are replaceable for tests.
   static Future<List<DiagnosticReportItem>> run(
     DoctorInput input, {
@@ -108,6 +110,7 @@ class ProjectDoctor {
     VoidCallback? onSave,
     Future<bool> Function(String path)? assetExists,
     VoidCallback? onOpenSettings,
+    VoidCallback? onOpenGameValues,
     Future<IconCheck?> Function(String path)? inspectIcon,
     bool checkExports = !kIsWeb,
   }) async {
@@ -123,7 +126,7 @@ class ProjectDoctor {
       ?_stories(input, onOpenScript),
       ?_runtimeErrors(onOpenScript),
       _scriptReferences(input),
-      ...await _logic(input, assetExists ?? _defaultAssetExists(input.projectPath)),
+      ...await _logic(input, assetExists ?? _defaultAssetExists(input.projectPath), onOpenGameValues),
       _sceneLinks(input),
       await _assets(input, assetExists ?? _defaultAssetExists(input.projectPath)),
       _saved(input, onSave),
@@ -495,7 +498,7 @@ class ProjectDoctor {
   /// names (game values, tags, sounds, clips, spawn templates), the objects
   /// using them have the components blocks need, and the generated script is
   /// current. Nothing is reported for a project without logic.
-  static Future<List<DiagnosticReportItem>> _logic(DoctorInput input, Future<bool> Function(String path) exists) async {
+  static Future<List<DiagnosticReportItem>> _logic(DoctorInput input, Future<bool> Function(String path) exists, VoidCallback? onOpenGameValues) async {
     final files = input.scripts.keys.where(LogicFiles.isLogicFile).toList()..sort();
     if (files.isEmpty) return const [];
     final gameValues = GameValues.parse(input.scripts[GameValues.fileName]);
@@ -510,6 +513,9 @@ class ProjectDoctor {
     final stale = <String>[];
     // Logics that read the keyboard to move (player controls).
     final controlled = <String>[];
+    // Text values compared with several texts: they look like states.
+    final gameTexts = <String, Set<String>>{};
+    final stateHints = <String>[];
 
     for (final file in files) {
       final r = RowsDoc.parse(input.scripts[file]!);
@@ -519,6 +525,14 @@ class ProjectDoctor {
       }
       final doc = (r as RowsLoaded).doc;
       if (doc.rows.any((row) => row.enabled && row.blocks.any((b) => _controlBlocks.contains(b.blockId)))) controlled.add(file);
+      for (final v in gameValues.where((v) => v.type == GameValueType.text && !v.isState)) {
+        gameTexts.putIfAbsent(v.name, () => {}).addAll(textsUsedWith(doc, 'game', v.name, sets: false));
+      }
+      for (final v in doc.values.where((v) => v.type == GameValueType.text && !v.isState)) {
+        if (textsUsedWith(doc, 'logic', v.name, sets: false).length >= 2) {
+          stateHints.add('${v.name} (${LogicFiles.displayName(file)}) looks like a list of states. Make it a State value in Logic values?');
+        }
+      }
       final rowOf = <String, int>{};
       for (var i = 0; i < doc.rows.length; i++) {
         final row = doc.rows[i];
@@ -599,6 +613,11 @@ class ProjectDoctor {
       if (mine.length > 1) controlNotes.add('${o.name} (${o.scene}) has controls in ${mine.length} logics: ${mine.join(', ')}. It would move twice each frame');
     }
 
+    stateHints.insertAll(0, [
+      for (final e in gameTexts.entries)
+        if (e.value.length >= 2) '${e.key} looks like a list of states. Make it a State value?',
+    ]);
+
     return [
       DiagnosticReportItem(
         title: 'Logic files',
@@ -637,6 +656,16 @@ class ProjectDoctor {
           recommendation: controlNotes.isEmpty
               ? null
               : 'Add on-screen controls in Project Settings → Phones and tablets, and keep one logic with controls per object.',
+        ),
+      if (stateHints.isNotEmpty)
+        DiagnosticReportItem(
+          title: 'Logic states',
+          category: 'Logic',
+          status: HealthStatus.info,
+          details: _list(stateHints),
+          recommendation: 'A State value lists its states, so a typo becomes a problem you can see.',
+          actionLabel: onOpenGameValues == null ? null : 'Game values',
+          action: onOpenGameValues,
         ),
     ];
   }

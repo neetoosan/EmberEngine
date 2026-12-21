@@ -66,6 +66,9 @@ class BlockChip extends StatelessWidget {
   /// editor's preview). Values only named in [logicValues] preview as blank.
   final List<LogicValue> logicValueDefs;
 
+  /// Offered by a state block's value pill when there is no State value yet.
+  final VoidCallback? onMakeStateValue;
+
   const BlockChip({
     super.key,
     required this.use,
@@ -76,6 +79,7 @@ class BlockChip extends StatelessWidget {
     this.problem,
     this.logicValues = const [],
     this.logicValueDefs = const [],
+    this.onMakeStateValue,
   });
 
   @override
@@ -200,6 +204,32 @@ class BlockChip extends StatelessWidget {
           for (final l in logicValues) (l, {'logic': l}),
         ]);
         if (v != null) _set(slot, v);
+      case SlotType.stateValue:
+        final refs = [
+          for (final g in GameValues.instance.all)
+            if (g.isState) ('${g.name} (game)', <String, Object?>{'game': g.name}),
+          for (final l in logicValueDefs)
+            if (l.isState) (l.name, <String, Object?>{'logic': l.name}),
+        ];
+        if (refs.isEmpty) {
+          final make = onMakeStateValue;
+          if (make == null) return;
+          if (await _menu(context, [('Make a state value…', true)]) == true) make();
+          return;
+        }
+        final v = await _menu(context, refs);
+        if (v is! Map) return;
+        // A state the new value doesn't have becomes its first state.
+        final states = _statesOf(v) ?? const <String>[];
+        final args = Map<String, Object?>.of(use.args)..[slot.name] = v;
+        for (final s in BlockCatalog.instance.byId(use.blockId)!.slots.where((s) => s.type == SlotType.stateOption)) {
+          if (!states.contains(args[s.name])) args[s.name] = states.firstOrNull;
+        }
+        onChanged(use.copyWith(args: args));
+      case SlotType.stateOption:
+        final states = _statesOf(use.args['value']) ?? const <String>[];
+        final v = await _menu(context, [for (final s in states) (s, s)]);
+        if (v != null) _set(slot, v);
       case SlotType.entityFilter:
         final v = await showDialog<Object?>(context: context, builder: (_) => _FilterDialog(initial: current));
         if (v != null) _set(slot, v);
@@ -248,6 +278,13 @@ class BlockChip extends StatelessWidget {
             suggestions: _suggestions(slot.type));
         if (v != null) _set(slot, v);
     }
+  }
+
+  /// The states of the State value [ref] points at (null: not a State value).
+  List<String>? _statesOf(Object? ref) {
+    if (ref is! Map) return null;
+    if (ref['game'] is String) return GameValues.instance.byName(ref['game'] as String)?.states;
+    return logicValueDefs.where((l) => l.name == ref['logic']).firstOrNull?.states;
   }
 
   /// [v] as a text with values, if it can be one: text, parts, a single

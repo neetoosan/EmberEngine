@@ -35,7 +35,9 @@ import '../../subsystems/ui/ui_widgets.dart';
 import '../hub/project_assets.dart';
 import '../logic/logic_panel.dart';
 import '../project_session.dart';
+import '../../core/inspectable.dart';
 import '../../logic/logic_files.dart';
+import '../../logic/rows_model.dart';
 import '../theme/ember_theme.dart';
 import 'property_card.dart';
 import '../ui_primitives/anchor_selector.dart';
@@ -1452,6 +1454,13 @@ class _InspectorPanelState extends State<InspectorPanel> {
           return playing ? Tooltip(message: stopToChange, child: button) : button;
         }
 
+        // The logic's State values: their Inspector rows pick from the states.
+        final loaded = RowsDoc.parse(project?.scripts[file] ?? '');
+        final states = {
+          if (loaded is RowsLoaded)
+            for (final v in loaded.doc.values)
+              if (v.states != null) v.name: v.states!,
+        };
         final footer = Wrap(children: [
           TextButton.icon(
             key: const ValueKey('open-logic'),
@@ -1465,7 +1474,9 @@ class _InspectorPanelState extends State<InspectorPanel> {
           component: script,
           title: 'Logic · ${LogicFiles.displayName(file)}',
           icon: Icons.account_tree_outlined,
-          properties: script.inspectableProperties.where((p) => p.name.startsWith('var:')).toList(),
+          properties: [
+            for (final p in script.inspectableProperties.where((p) => p.name.startsWith('var:'))) _stateDropdown(p, states) ?? p,
+          ],
           readOnly: playing,
           header: playing
               ? const Text(stopToChange, key: Key('logic-values-locked'), style: TextStyle(fontSize: 10, color: EmberTheme.textMuted))
@@ -1474,6 +1485,20 @@ class _InspectorPanelState extends State<InspectorPanel> {
           onChanged: () => setState(() {}),
         );
       },
+    );
+  }
+
+  /// [p] (a logic value's Inspector row) as a dropdown of its states, when it is a State value.
+  static InspectableProperty? _stateDropdown(InspectableProperty p, Map<String, List<String>> states) {
+    final options = states[p.name.substring('var:'.length)];
+    if (options == null) return null;
+    return InspectableProperty<String>(
+      name: p.name,
+      label: p.label,
+      type: InspectableType.options,
+      getter: () => '${p.getter()}',
+      setter: (v) => p.setter(v),
+      options: options,
     );
   }
 

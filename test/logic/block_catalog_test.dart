@@ -13,6 +13,9 @@ import 'package:ember_engine/subsystems/two_d/sprite_animator.dart';
 /// Minimal slot rendering for this test (the real one is renderSlot in the generator).
 String renderDefault(SlotDef s) {
   final v = s.defaultValue;
+  // State blocks are filled when dropped: a State value and one of its states.
+  if (s.type == SlotType.stateValue) return 'Game.data.state';
+  if (s.type == SlotType.stateOption) return '"ready"';
   if (v is num || v is bool) return '$v';
   if (v is Map) {
     if (v.containsKey('text')) return jsonEncode(v['text']);
@@ -57,7 +60,7 @@ void main() {
 
   test('variant blocks: the variant slot is a choice slot with the variants as its choices, default included', () {
     final variantBlocks = BlockCatalog.instance.friendly.where((b) => b.variants != null).map((b) => b.id).toSet();
-    expect(variantBlocks, {'act.platformControls', 'act.moveWithKeys', 'act.dirMove'});
+    expect(variantBlocks, {'act.platformControls', 'act.moveWithKeys', 'act.dirMove', 'cond.stateIs'});
     for (final id in variantBlocks) {
       final b = BlockCatalog.instance.byId(id)!;
       final slot = b.slot(b.variantSlot!)!;

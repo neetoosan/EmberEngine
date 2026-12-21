@@ -14,6 +14,11 @@ class LogicHistory {
   static final LogicHistory instance = LogicHistory._();
   LogicHistory._();
 
+  /// The history key of [logicFile] in the project with id [projectId]: undo
+  /// steps are kept per project and file (another project's `Coin.rows` is
+  /// another file).
+  static String keyOf(String projectId, String logicFile) => '$projectId::$logicFile';
+
   /// Most states kept per file (the oldest are dropped).
   int limit = 100;
 

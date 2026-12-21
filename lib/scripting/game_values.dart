@@ -25,18 +25,27 @@ class GameValue {
   final Object initial;
   final GameValueLifetime lifetime;
 
+  /// A State value: a text that is always one of these names (ready,
+  /// playing, game over). Null for any other value. On disk it stays a text
+  /// value with a `states` list, so an older Ember reads plain text.
+  final List<String>? states;
+
   const GameValue({
     required this.name,
     required this.type,
     required this.initial,
     this.lifetime = GameValueLifetime.resetOnRestart,
+    this.states,
   });
+
+  bool get isState => states != null;
 
   Map<String, Object?> toJson() => {
         'name': name,
         'type': type.name,
         'initial': initial,
         'lifetime': lifetime.name,
+        if (states != null) 'states': [...states!],
       };
 
   /// Throws [FormatException] when [json] isn't a valid game value.
@@ -47,7 +56,23 @@ class GameValue {
     }
     final type = GameValueType.values.asNameMap()[json['type']] ?? GameValueType.number;
     final lifetime = GameValueLifetime.values.asNameMap()[json['lifetime']] ?? GameValueLifetime.resetOnRestart;
-    return GameValue(name: name, type: type, initial: _coerce(type, json['initial']), lifetime: lifetime);
+    final states = type == GameValueType.text ? parseStates(json['states']) : null;
+    var initial = _coerce(type, json['initial']);
+    if (states != null && !states.contains(initial)) initial = states.first;
+    return GameValue(name: name, type: type, initial: initial, lifetime: lifetime, states: states);
+  }
+
+  /// A stored list of states: trimmed, without empty names or repeats. Null
+  /// (plain text) when nothing is left.
+  static List<String>? parseStates(Object? raw) {
+    if (raw is! List) return null;
+    final out = <String>[];
+    for (final s in raw) {
+      if (s == null) continue;
+      final t = '$s'.trim();
+      if (t.isNotEmpty && !out.contains(t)) out.add(t);
+    }
+    return out.isEmpty ? null : List.unmodifiable(out);
   }
 
   static Object _coerce(GameValueType type, Object? v) => switch (type) {

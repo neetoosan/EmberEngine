@@ -4,6 +4,7 @@ import '../doctor.dart';
 import '../hub/project_manifest.dart';
 import '../hub/project_package.dart';
 import '../hub/project_storage.dart';
+import '../logic/game_values_dialog.dart';
 import '../project_session.dart';
 import '../theme/ember_theme.dart';
 
@@ -112,6 +113,10 @@ class _EmberDoctorDialogState extends State<EmberDoctorDialog> {
               Navigator.of(context).pop();
               widget.onOpenSettings!();
             },
+      onOpenGameValues: () async {
+        await GameValuesDialog.show(context, project);
+        if (mounted) _runDiagnostics();
+      },
     );
     if (!mounted) return;
     // Problems first, then warnings, passes and information (stable within each)

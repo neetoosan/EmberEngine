@@ -110,9 +110,11 @@ void main() {
       checkExports: false,
       assetExists: (path) async => true,
     );
-    for (final i in doctor.where((i) => i.category == 'Logic')) {
+    for (final i in doctor.where((i) => i.category == 'Logic' && i.title != 'Logic states')) {
       expect(i.status, HealthStatus.passed, reason: '${i.title}: ${i.details}');
     }
+    // Its text "state" is compared with ready, playing and dead: the Doctor suggests a State value.
+    expect(doctor.singleWhere((i) => i.title == 'Logic states').details, 'state looks like a list of states. Make it a State value?');
   });
 
   test('waits in Ready until the first flap, then the bird rises and falls', () {

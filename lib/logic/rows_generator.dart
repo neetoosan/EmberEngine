@@ -182,7 +182,12 @@ String renderSlot(
     case SlotType.logicValue:
       return logic('$v');
     case SlotType.valueRef:
+    case SlotType.stateValue:
       return ref(v);
+    case SlotType.stateOption:
+      // Checked against the value's states by the generator (generateRows).
+      if (v is! String || v.isEmpty) throw const SlotRenderError('Pick a state.');
+      return emberString(v);
     case SlotType.who:
       if (v == 'other') {
         if (!hasOther) throw const SlotRenderError('"other" only exists in rows that start with "When touched by".');
@@ -270,6 +275,7 @@ String _fill(BlockDef def, BlockUse use, String Function(SlotDef, Object?) rende
 /// A short, readable form of a slot value for row comments.
 String _display(SlotDef slot, Object? value) {
   final v = value ?? slot.defaultValue;
+  if (slot.type == SlotType.stateOption) return '"${v ?? ''}"';
   return switch (v) {
     final Map m when m['game'] != null => '${m['game']}',
     final Map m when m['logic'] != null => '${m['logic']}',
@@ -298,8 +304,16 @@ typedef _Line = (String text, String? element);
 /// (default: the project's, from [GameValues]).
 GeneratedScript generateRows(RowsDoc doc, {required String logicName, bool trace = false, BlockCatalog? catalog, Iterable<GameValue>? gameValues}) {
   final cat = catalog ?? BlockCatalog.instance;
-  final games = {for (final v in gameValues ?? GameValues.instance.all) v.name: v.type};
+  final gameList = [...(gameValues ?? GameValues.instance.all)];
+  final games = {for (final v in gameList) v.name: v.type};
   final logicValues = {for (final v in doc.values) v.name: v.type};
+  // The states of every State value, by 'game:name' / 'logic:name'.
+  final stateLists = <String, List<String>>{
+    for (final v in gameList)
+      if (v.states != null) 'game:${v.name}': v.states!,
+    for (final v in doc.values)
+      if (v.states != null) 'logic:${v.name}': v.states!,
+  };
   final problems = <GenerationProblem>[];
   final state = <String>[];
   final groups = <String, List<_Line>>{};
@@ -318,10 +332,27 @@ GeneratedScript generateRows(RowsDoc doc, {required String logicName, bool trace
     }
   }
 
-  String render(BlockDef def, BlockUse use, {required bool hasOther}) => _fill(
-      def,
-      use,
-      (s, v) => renderSlot(s, v, gameValues: games, logicValues: logicValues, hasOther: hasOther, catalog: cat));
+  /// State blocks: the value is a State value and each state is one of its
+  /// states. Throws [SlotRenderError] otherwise.
+  void checkStates(BlockDef def, BlockUse use) {
+    final valueSlot = def.slots.where((s) => s.type == SlotType.stateValue).firstOrNull;
+    if (valueSlot == null) return;
+    final v = use.args[valueSlot.name] ?? valueSlot.defaultValue;
+    renderSlot(valueSlot, v, gameValues: games, logicValues: logicValues); // a missing value is its own problem
+    final name = v is Map ? (v['game'] ?? v['logic']) : null;
+    final states = v is Map ? stateLists[v['game'] != null ? 'game:$name' : 'logic:$name'] : null;
+    if (states == null) throw const SlotRenderError('Pick a State value');
+    for (final s in def.slots.where((s) => s.type == SlotType.stateOption)) {
+      final state = use.args[s.name] ?? s.defaultValue;
+      if (state is! String || state.isEmpty) throw const SlotRenderError('Pick a state.');
+      if (!states.contains(state)) throw SlotRenderError('"$state" is not one of $name\'s states (${states.join(', ')}).');
+    }
+  }
+
+  String render(BlockDef def, BlockUse use, {required bool hasOther}) {
+    checkStates(def, use);
+    return _fill(def, use, (s, v) => renderSlot(s, v, gameValues: games, logicValues: logicValues, hasOther: hasOther, catalog: cat));
+  }
 
   for (var index = 0; index < doc.rows.length; index++) {
     final row = doc.rows[index];
@@ -345,6 +376,15 @@ GeneratedScript generateRows(RowsDoc doc, {required String logicName, bool trace
     } on SlotRenderError catch (e) {
       problems.add(GenerationProblem(row.event.id, e.message));
       continue;
+    }
+    if (event.id == 'event.reaches') {
+      // "Reaches" counts up or down to a number: a text (or a state) never does.
+      final v = row.event.args['value'] ?? event.slot('value')!.defaultValue;
+      final type = v is Map ? (v['game'] != null ? games[v['game']] : logicValues[v['logic']]) : null;
+      if (type == GameValueType.text) {
+        problems.add(GenerationProblem(row.event.id, "For states, use 'When … switches to'"));
+        continue;
+      }
     }
 
     final conditions = <String>[];
@@ -488,6 +528,18 @@ GeneratedScript generateRows(RowsDoc doc, {required String logicName, bool trace
         state.add('var $was = null;');
         lines.add(('var $now = $value;', row.id));
         lines.add(('if ($was != null && (($was < $target && $now >= $target) || ($was > $target && $now <= $target))) {', row.id));
+        body(1);
+        lines.add(('}', row.id));
+        lines.add(('$was = $now;', row.id));
+      case 'event.stateBecomes':
+        // Fires on the frame the value becomes the state, and on the first
+        // frame when it already is (`_was` starts as null).
+        final was = '_was_${row.id}', now = '_now_${row.id}';
+        final value = renderSlot(event.slot('value')!, row.event.args['value'], gameValues: games, logicValues: logicValues);
+        final to = renderSlot(event.slot('state')!, row.event.args['state']); // both checked by the guard
+        state.add('var $was = null;');
+        lines.add(('var $now = $value;', row.id));
+        lines.add(('if ($now == $to && $was != $to) {', row.id));
         body(1);
         lines.add(('}', row.id));
         lines.add(('$was = $now;', row.id));

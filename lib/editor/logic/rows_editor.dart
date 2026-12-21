@@ -9,6 +9,7 @@ import '../../logic/logic_files.dart';
 import '../../logic/logic_trace.dart';
 import '../../logic/rows_model.dart';
 import '../../core/touch_layout.dart';
+import '../../scripting/game_values.dart';
 import '../../subsystems/physics/character_controller2d.dart';
 import '../../subsystems/two_d/flame_components.dart';
 import '../../subsystems/two_d/sprite_animator.dart';
@@ -18,6 +19,7 @@ import '../hub/project_manifest.dart';
 import '../theme/ember_theme.dart';
 import 'block_chip.dart';
 import 'block_tray.dart';
+import 'game_values_dialog.dart';
 
 /// Components a block may need: a friendly name, the component's type as
 /// saved in scenes, and how to make one for an object. Blocks needing only
@@ -142,11 +144,38 @@ class _RowsEditorState extends State<RowsEditor> {
     }
   }
 
+  /// The slot values a dropped block starts with. State blocks get the first
+  /// game State value (else the first of this logic's) and its first state.
+  static Map<String, Object?>? _dropArgs(RowsDoc d, String blockId) {
+    final def = BlockCatalog.instance.byId(blockId);
+    if (def == null || !def.slots.any((s) => s.type == SlotType.stateValue)) return null;
+    final game = GameValues.instance.all.where((v) => v.isState).firstOrNull;
+    final logic = d.values.where((v) => v.isState).firstOrNull;
+    final Map<String, Object?> ref;
+    final List<String> states;
+    if (game != null) {
+      (ref, states) = ({'game': game.name}, game.states!);
+    } else if (logic != null) {
+      (ref, states) = ({'logic': logic.name}, logic.states!);
+    } else {
+      return null;
+    }
+    return {
+      for (final s in def.slots)
+        if (s.type == SlotType.stateValue)
+          s.name: ref
+        else if (s.type == SlotType.stateOption)
+          s.name: states.first
+        else if (s.defaultValue != null)
+          s.name: s.defaultValue,
+    };
+  }
+
   void _addBlock(String rowId, String blockId, String where) {
     final first = !doc.rows.any((r) => r.blocks.any((b) => _keyboardBlocks.contains(b.blockId)));
     _edit((d) {
       final row = _row(d, rowId);
-      final use = BlockUse(id: d.newId('b'), blockId: blockId);
+      final use = BlockUse(id: d.newId('b'), blockId: blockId, args: _dropArgs(d, blockId));
       switch (where) {
         case 'when':
           row.event = use;
@@ -199,7 +228,8 @@ class _RowsEditorState extends State<RowsEditor> {
   Widget _newRowTarget() => DragTarget<BlockDragData>(
         key: const Key('new-row'),
         onWillAcceptWithDetails: (d) => _accepts(d.data, BlockKind.event),
-        onAcceptWithDetails: (d) => _edit((doc) => doc.rows.add(EventRow(id: doc.newId('r'), event: BlockUse(id: doc.newId('b'), blockId: d.data.blockId)))),
+        onAcceptWithDetails: (d) => _edit((doc) => doc.rows.add(EventRow(
+            id: doc.newId('r'), event: BlockUse(id: doc.newId('b'), blockId: d.data.blockId, args: _dropArgs(doc, d.data.blockId))))),
         builder: (context, candidates, _) => Container(
           height: 44,
           alignment: Alignment.center,
@@ -323,6 +353,7 @@ class _RowsEditorState extends State<RowsEditor> {
         problem: widget.problems[use.id],
         logicValues: values,
         logicValueDefs: doc.values,
+        onMakeStateValue: widget.project == null || widget.readOnly ? null : () => GameValuesDialog.show(context, widget.project!),
         onRemove: onRemove,
         onChanged: (u) => _edit((d) {
           final r = _row(d, row.id);

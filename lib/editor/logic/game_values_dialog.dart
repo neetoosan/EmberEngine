@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../../editor/hub/project_manifest.dart';
+import '../../logic/game_states.dart';
 import '../../logic/logic_files.dart';
+import '../../logic/logic_history.dart';
 import '../../logic/rows_generator.dart' show rowsGeneratedNames;
 import '../../logic/rows_model.dart';
 import '../../scripting/api.dart';
@@ -9,41 +11,95 @@ import '../../scripting/game_values.dart';
 import '../../scripting/lexer.dart';
 import '../theme/ember_theme.dart';
 
+/// The types the dialog offers. A State is a text value with a list of states.
+enum _Kind { number, text, state, flag }
+
+_Kind _kindOf(GameValue v) => v.isState
+    ? _Kind.state
+    : switch (v.type) {
+        GameValueType.number => _Kind.number,
+        GameValueType.text => _Kind.text,
+        GameValueType.flag => _Kind.flag,
+      };
+
+/// One state chip. It remembers the name it had when the dialog opened, so
+/// renaming it can rename the blocks using it.
+class _StateChip {
+  String name;
+  final String? origin;
+  _StateChip(this.name, this.origin);
+}
+
 class _Draft {
+  /// The value's name when the dialog opened (null: a new value).
+  final String? origin;
+  final _Kind originKind;
+  final List<String> originStates;
   final TextEditingController name;
   final TextEditingController initial;
-  GameValueType type;
+  _Kind kind;
   GameValueLifetime lifetime;
-  _Draft(String n, String i, this.type, this.lifetime)
-      : name = TextEditingController(text: n),
-        initial = TextEditingController(text: i);
+  final List<_StateChip> states;
+
+  /// A State value's starting state.
+  String? start;
+
+  _Draft(String n, String i, this.kind, this.lifetime, {this.origin, List<String> states = const []})
+      : originKind = kind,
+        originStates = states,
+        name = TextEditingController(text: n),
+        initial = TextEditingController(text: i),
+        states = [for (final s in states) _StateChip(s, s)],
+        start = states.isEmpty ? null : i;
+
   void dispose() {
     name.dispose();
     initial.dispose();
   }
 }
 
+/// What the Values dialog saved: the values, and what changed about states.
+class ValuesEdit {
+  final List<GameValue> values;
+  final StateEdits states;
+  const ValuesEdit(this.values, [this.states = const StateEdits()]);
+}
+
 /// The project's game values (Score, Lives…).
 class GameValuesDialog {
   GameValuesDialog._();
 
-  /// Shows the table; saving writes `game.values` and regenerates every logic.
+  /// Shows the table; saving writes `game.values`, brings state blocks in
+  /// step (renamed states, converted compares) and regenerates every logic.
   static Future<void> show(BuildContext context, EmberProject p) async {
-    final values = await ValuesDialog.show(
+    final docs = <String, RowsDoc>{};
+    for (final f in LogicFiles.all(p)) {
+      final r = RowsDoc.parse(p.scripts[f]!);
+      if (r is RowsLoaded) docs[f] = r.doc;
+    }
+    final edit = await ValuesDialog.show(
       context,
       title: 'Game values',
       blurb: 'Values the whole game shares, like Score or Lives. Any block can use them.',
       values: GameValues.instance.all,
       keyPrefix: 'game-value',
       showLifetime: true,
+      uses: StateUses('game', {for (final e in docs.entries) LogicFiles.displayName(e.key): e.value}),
     );
-    if (values == null) return;
-    GameValues.instance.set(values);
+    if (edit == null) return;
+    GameValues.instance.set(edit.values);
     p.scripts[GameValues.fileName] = GameValues.instance.toJsonText();
-    // Regenerate every logic so blocks see the new values.
-    for (final f in LogicFiles.all(p)) {
-      final r = RowsDoc.parse(p.scripts[f]!);
-      if (r is RowsLoaded) LogicFiles.save(p, f, r.doc);
+    // Regenerate every logic so blocks see the new values. A logic whose
+    // blocks changed gets one undo step.
+    for (final e in docs.entries) {
+      final before = p.scripts[e.key]!;
+      final changed = edit.states.applyTo(e.value, 'game');
+      LogicFiles.save(p, e.key, e.value);
+      if (changed) {
+        final key = LogicHistory.keyOf(p.id, e.key);
+        LogicHistory.instance.record(key, before);
+        LogicHistory.instance.record(key, p.scripts[e.key]!);
+      }
     }
   }
 }
@@ -53,28 +109,40 @@ class GameValuesDialog {
 class LogicValuesDialog {
   LogicValuesDialog._();
 
-  /// Shows the table for [doc]; returns the new values, or null if cancelled.
-  static Future<List<LogicValue>?> show(BuildContext context, RowsDoc doc) async {
-    final values = await ValuesDialog.show(
+  /// Shows the table for [doc] (the logic [logicName]); returns a changed
+  /// copy of [doc], or null if cancelled.
+  static Future<RowsDoc?> show(BuildContext context, RowsDoc doc, {String logicName = 'this logic'}) async {
+    final edit = await ValuesDialog.show(
       context,
       title: 'Logic values',
       blurb: 'Values of this logic, like a speed. Every object using it gets its own, which you can change in the Inspector.',
-      values: [for (final v in doc.values) GameValue(name: v.name, type: v.type, initial: v.initial)],
+      values: [for (final v in doc.values) GameValue(name: v.name, type: v.type, initial: v.initial, states: v.states)],
       keyPrefix: 'logic-value',
       showLifetime: false,
+      uses: StateUses('logic', {logicName: doc}),
     );
-    return values == null ? null : [for (final v in values) LogicValue(name: v.name, type: v.type, initial: v.initial)];
+    if (edit == null) return null;
+    final after = doc.copy()
+      ..values.clear()
+      ..values.addAll([for (final v in edit.values) LogicValue(name: v.name, type: v.type, initial: v.initial, states: v.states)]);
+    edit.states.applyTo(after, 'logic');
+    return after;
   }
 }
 
 /// A table of named values: name, type, starting value and (for game
-/// values) when it resets. Pops the checked values on Save.
+/// values) when it resets. A State value has a list of states instead of a
+/// typed start. Pops a [ValuesEdit] on Save.
 class ValuesDialog extends StatefulWidget {
   final String title;
   final String blurb;
   final List<GameValue> values;
   final String keyPrefix;
   final bool showLifetime;
+
+  /// Where the values are used (for renaming and removing states, and
+  /// turning text compares into state blocks). Null: nowhere.
+  final StateUses? uses;
 
   const ValuesDialog({
     super.key,
@@ -83,19 +151,21 @@ class ValuesDialog extends StatefulWidget {
     required this.values,
     required this.keyPrefix,
     required this.showLifetime,
+    this.uses,
   });
 
-  static Future<List<GameValue>?> show(
+  static Future<ValuesEdit?> show(
     BuildContext context, {
     required String title,
     required String blurb,
     required List<GameValue> values,
     required String keyPrefix,
     required bool showLifetime,
+    StateUses? uses,
   }) =>
-      showDialog<List<GameValue>>(
+      showDialog<ValuesEdit>(
         context: context,
-        builder: (_) => ValuesDialog(title: title, blurb: blurb, values: values, keyPrefix: keyPrefix, showLifetime: showLifetime),
+        builder: (_) => ValuesDialog(title: title, blurb: blurb, values: values, keyPrefix: keyPrefix, showLifetime: showLifetime, uses: uses),
       );
 
   @override
@@ -115,7 +185,7 @@ bool isReservedValueName(String name) => name.startsWith('_') || _reserved.conta
 
 class _ValuesDialogState extends State<ValuesDialog> {
   late final List<_Draft> _rows = [
-    for (final v in widget.values) _Draft(v.name, '${v.initial}', v.type, v.lifetime),
+    for (final v in widget.values) _Draft(v.name, '${v.initial}', _kindOf(v), v.lifetime, origin: v.name, states: v.states ?? const []),
   ];
   String? _error;
 
@@ -127,9 +197,78 @@ class _ValuesDialogState extends State<ValuesDialog> {
     super.dispose();
   }
 
-  void _save() {
+  void _setKind(_Draft r, _Kind kind) {
+    if (kind == r.kind) return;
+    if (kind == _Kind.state) {
+      // From text: the chips start as the starting value plus every text the
+      // value is compared with or set to.
+      if (r.states.isEmpty && r.kind == _Kind.text) {
+        final from = [
+          r.initial.text.trim(),
+          if (r.origin != null && r.originKind == _Kind.text) ...?widget.uses?.texts(r.origin!),
+        ];
+        for (final s in from) {
+          if (s.isNotEmpty && stateNameError(s) == null && !r.states.any((c) => c.name == s)) r.states.add(_StateChip(s, null));
+        }
+      }
+      final typed = r.initial.text.trim();
+      r.start = r.states.any((c) => c.name == typed) ? typed : r.states.firstOrNull?.name;
+    } else if (r.kind == _Kind.state) {
+      r.initial.text = r.start ?? r.states.firstOrNull?.name ?? '';
+    }
+    r.kind = kind;
+  }
+
+  Future<String?> _askStateName(String title, String initial) async {
+    final name = await showDialog<String>(context: context, builder: (_) => _StateNameDialog(title: title, initial: initial));
+    final t = name?.trim();
+    return t == null || t.isEmpty ? null : t;
+  }
+
+  Future<void> _addState(_Draft r) async {
+    final name = await _askStateName('New state', '');
+    if (name == null || !mounted) return;
+    setState(() {
+      r.states.add(_StateChip(name, null));
+      r.start ??= name;
+    });
+  }
+
+  Future<void> _renameState(_Draft r, _StateChip chip) async {
+    final name = await _askStateName('Rename state', chip.name);
+    if (name == null || !mounted) return;
+    setState(() {
+      if (r.start == chip.name) r.start = name;
+      chip.name = name;
+    });
+  }
+
+  /// Why [r]'s states can't be saved, or null.
+  String? _stateError(_Draft r, String name) {
+    if (r.states.isEmpty) return '"$name" needs at least one state.';
+    final seen = <String>{};
+    for (final c in r.states) {
+      final error = stateNameError(c.name);
+      if (error != null) return error;
+      if (!seen.add(c.name.trim())) return 'The state "${c.name.trim()}" is in "$name" twice.';
+    }
+    // A removed state that blocks still use.
+    final origin = r.origin, uses = widget.uses;
+    if (origin != null && uses != null && r.originKind == _Kind.state) {
+      final kept = {for (final c in r.states) c.origin};
+      for (final old in r.originStates.where((s) => !kept.contains(s))) {
+        final u = uses.uses(origin, old);
+        if (u.count > 0) return "'$old' is used by ${u.count} block${u.count == 1 ? '' : 's'} in ${u.logics.join(', ')}. Change them first.";
+      }
+    }
+    return null;
+  }
+
+  Future<void> _save() async {
     final names = <String>{};
     final values = <GameValue>[];
+    final renames = <String, Map<String, String>>{};
+    final toState = <_Draft, List<String>>{};
     for (final r in _rows) {
       final name = r.name.text.trim();
       if (!RegExp(r'^[A-Za-z_]\w*$').hasMatch(name)) {
@@ -144,9 +283,102 @@ class _ValuesDialogState extends State<ValuesDialog> {
         setState(() => _error = 'The name "$name" is used twice.');
         return;
       }
-      values.add(GameValue.fromJson({'name': name, 'type': r.type.name, 'initial': r.initial.text.trim(), 'lifetime': r.lifetime.name}));
+      final isState = r.kind == _Kind.state;
+      if (isState) {
+        final error = _stateError(r, name);
+        if (error != null) {
+          setState(() => _error = error);
+          return;
+        }
+        final origin = r.origin;
+        if (origin != null) {
+          final moved = {
+            for (final c in r.states)
+              if (c.origin != null && c.origin != c.name.trim()) c.origin!: c.name.trim(),
+          };
+          if (moved.isNotEmpty) renames[origin] = moved;
+          if (r.originKind == _Kind.text) toState[r] = [for (final c in r.states) c.name.trim()];
+        }
+      }
+      final type = switch (r.kind) {
+        _Kind.number => GameValueType.number,
+        _Kind.text || _Kind.state => GameValueType.text,
+        _Kind.flag => GameValueType.flag,
+      };
+      values.add(GameValue.fromJson({
+        'name': name,
+        'type': type.name,
+        'initial': isState ? (r.start ?? '') : r.initial.text.trim(),
+        'lifetime': r.lifetime.name,
+        if (isState) 'states': [for (final c in r.states) c.name.trim()],
+      }));
     }
-    Navigator.of(context).pop(values);
+
+    // Text values that became States: offer to turn their compares and Set
+    // blocks into state blocks.
+    final convert = <String, List<String>>{};
+    final uses = widget.uses;
+    if (uses != null) {
+      for (final e in toState.entries) {
+        final c = uses.convertible(e.key.origin!, e.value);
+        if (c.compares + c.sets == 0) continue;
+        final name = e.key.origin!;
+        final answer = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            backgroundColor: EmberTheme.surfacePanel,
+            content: Text("Also turn ${c.compares} '$name == …' check${c.compares == 1 ? '' : 's'} and ${c.sets} 'Set $name to …' "
+                'block${c.sets == 1 ? '' : 's'} into state blocks?', style: const TextStyle(fontSize: 12)),
+            actions: [
+              TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('Keep as they are')),
+              TextButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Convert')),
+            ],
+          ),
+        );
+        if (answer == null || !mounted) return; // dismissed: keep editing
+        if (answer) convert[name] = e.value;
+      }
+    }
+    if (!mounted) return;
+    Navigator.of(context).pop(ValuesEdit(values, StateEdits(renames: renames, convert: convert)));
+  }
+
+  Widget _stateRow(_Draft r) {
+    const small = TextStyle(fontSize: 12);
+    return Padding(
+      padding: const EdgeInsets.only(left: 4, bottom: 8),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('One of a list you name, like ready, playing, game over.', style: TextStyle(fontSize: 11, color: EmberTheme.textMuted)),
+        const SizedBox(height: 4),
+        Wrap(spacing: 6, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          for (final (i, c) in r.states.indexed)
+            InputChip(
+              // A repeated name (an error until Save) keeps its own key.
+              key: Key('${widget.keyPrefix}-state-${c.name}${r.states.indexWhere((x) => x.name == c.name) == i ? '' : '-$i'}'),
+              label: Text(c.name, style: small),
+              tooltip: 'Rename',
+              onPressed: () => _renameState(r, c),
+              deleteButtonTooltipMessage: 'Remove state',
+              onDeleted: () => setState(() {
+                r.states.remove(c);
+                if (r.start == c.name) r.start = r.states.firstOrNull?.name;
+              }),
+            ),
+          ActionChip(
+            key: Key('${widget.keyPrefix}-add-state'),
+            avatar: const Icon(Icons.add, size: 14),
+            label: const Text('state', style: small),
+            onPressed: () => _addState(r),
+          ),
+        ]),
+        if (widget.showLifetime && r.lifetime == GameValueLifetime.keepForRun)
+          const Padding(
+            padding: EdgeInsets.only(top: 4),
+            child: Text('Rows that react when it switches run again after a restart or level change.',
+                style: TextStyle(fontSize: 11, color: EmberTheme.accentAmber)),
+          ),
+      ]),
+    );
   }
 
   @override
@@ -157,73 +389,89 @@ class _ValuesDialogState extends State<ValuesDialog> {
       title: Text(widget.title, style: const TextStyle(fontSize: 14)),
       content: SizedBox(
         width: 620,
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text(widget.blurb, style: const TextStyle(fontSize: 11, color: EmberTheme.textMuted)),
-          const SizedBox(height: 8),
-          for (var i = 0; i < _rows.length; i++)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: Row(children: [
-                Expanded(
-                  flex: 3,
-                  child: TextField(
-                    key: Key('${widget.keyPrefix}-name'),
-                    controller: _rows[i].name,
-                    style: small,
-                    decoration: const InputDecoration(isDense: true, hintText: 'name'),
+        child: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text(widget.blurb, style: const TextStyle(fontSize: 11, color: EmberTheme.textMuted)),
+            const SizedBox(height: 8),
+            for (var i = 0; i < _rows.length; i++) ...[
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Row(children: [
+                  Expanded(
+                    flex: 3,
+                    child: TextField(
+                      key: Key('${widget.keyPrefix}-name'),
+                      controller: _rows[i].name,
+                      style: small,
+                      decoration: const InputDecoration(isDense: true, hintText: 'name'),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 6),
-                DropdownButton<GameValueType>(
-                  value: _rows[i].type,
-                  style: small,
-                  items: const [
-                    DropdownMenuItem(value: GameValueType.number, child: Text('Number')),
-                    DropdownMenuItem(value: GameValueType.text, child: Text('Text')),
-                    DropdownMenuItem(value: GameValueType.flag, child: Text('Yes / no')),
-                  ],
-                  onChanged: (v) => setState(() => _rows[i].type = v ?? GameValueType.number),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  flex: 2,
-                  child: TextField(
-                    key: Key('${widget.keyPrefix}-initial'),
-                    controller: _rows[i].initial,
-                    style: small,
-                    decoration: const InputDecoration(isDense: true, hintText: 'starts at'),
-                  ),
-                ),
-                if (widget.showLifetime) ...[
                   const SizedBox(width: 6),
-                  DropdownButton<GameValueLifetime>(
-                    value: _rows[i].lifetime,
+                  DropdownButton<_Kind>(
+                    key: Key('${widget.keyPrefix}-type'),
+                    value: _rows[i].kind,
                     style: small,
                     items: const [
-                      DropdownMenuItem(value: GameValueLifetime.resetOnRestart, child: Text('Reset on restart')),
-                      DropdownMenuItem(value: GameValueLifetime.keepForRun, child: Text('Keep for the whole run')),
+                      DropdownMenuItem(value: _Kind.number, child: Text('Number')),
+                      DropdownMenuItem(value: _Kind.text, child: Text('Text')),
+                      DropdownMenuItem(value: _Kind.state, child: Text('State')),
+                      DropdownMenuItem(value: _Kind.flag, child: Text('Yes / no')),
                     ],
-                    onChanged: (v) => setState(() => _rows[i].lifetime = v ?? GameValueLifetime.resetOnRestart),
+                    onChanged: (v) => setState(() => _setKind(_rows[i], v ?? _Kind.number)),
                   ),
-                ],
-                IconButton(
-                  tooltip: 'Remove',
-                  iconSize: 16,
-                  onPressed: () => setState(() => _rows.removeAt(i).dispose()),
-                  icon: const Icon(Icons.close),
-                ),
-              ]),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    flex: 2,
+                    child: _rows[i].kind == _Kind.state
+                        ? DropdownButton<String>(
+                            key: Key('${widget.keyPrefix}-start'),
+                            isExpanded: true,
+                            style: small,
+                            hint: const Text('starts at', style: small),
+                            value: _rows[i].states.any((c) => c.name == _rows[i].start) ? _rows[i].start : null,
+                            items: [for (final name in {for (final c in _rows[i].states) c.name}) DropdownMenuItem(value: name, child: Text(name))],
+                            onChanged: (v) => setState(() => _rows[i].start = v),
+                          )
+                        : TextField(
+                            key: Key('${widget.keyPrefix}-initial'),
+                            controller: _rows[i].initial,
+                            style: small,
+                            decoration: const InputDecoration(isDense: true, hintText: 'starts at'),
+                          ),
+                  ),
+                  if (widget.showLifetime) ...[
+                    const SizedBox(width: 6),
+                    DropdownButton<GameValueLifetime>(
+                      value: _rows[i].lifetime,
+                      style: small,
+                      items: const [
+                        DropdownMenuItem(value: GameValueLifetime.resetOnRestart, child: Text('Reset on restart')),
+                        DropdownMenuItem(value: GameValueLifetime.keepForRun, child: Text('Keep for the whole run')),
+                      ],
+                      onChanged: (v) => setState(() => _rows[i].lifetime = v ?? GameValueLifetime.resetOnRestart),
+                    ),
+                  ],
+                  IconButton(
+                    tooltip: 'Remove',
+                    iconSize: 16,
+                    onPressed: () => setState(() => _rows.removeAt(i).dispose()),
+                    icon: const Icon(Icons.close),
+                  ),
+                ]),
+              ),
+              if (_rows[i].kind == _Kind.state) _stateRow(_rows[i]),
+            ],
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => setState(() => _rows.add(_Draft('', '0', _Kind.number, GameValueLifetime.resetOnRestart))),
+                icon: const Icon(Icons.add, size: 14),
+                label: const Text('Add value', style: small),
+              ),
             ),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              onPressed: () => setState(() => _rows.add(_Draft('', '0', GameValueType.number, GameValueLifetime.resetOnRestart))),
-              icon: const Icon(Icons.add, size: 14),
-              label: const Text('Add value', style: small),
-            ),
-          ),
-          if (_error != null) Text(_error!, style: const TextStyle(fontSize: 11, color: EmberTheme.accentRed)),
-        ]),
+            if (_error != null) Text(_error!, style: const TextStyle(fontSize: 11, color: EmberTheme.accentRed)),
+          ]),
+        ),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
@@ -231,4 +479,41 @@ class _ValuesDialogState extends State<ValuesDialog> {
       ],
     );
   }
+}
+
+/// Asks for a state's name.
+class _StateNameDialog extends StatefulWidget {
+  final String title, initial;
+  const _StateNameDialog({required this.title, required this.initial});
+
+  @override
+  State<_StateNameDialog> createState() => _StateNameDialogState();
+}
+
+class _StateNameDialogState extends State<_StateNameDialog> {
+  late final TextEditingController _c = TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        backgroundColor: EmberTheme.surfacePanel,
+        title: Text(widget.title, style: const TextStyle(fontSize: 14)),
+        content: TextField(
+          key: const Key('state-name'),
+          controller: _c,
+          autofocus: true,
+          maxLength: maxStateLength,
+          decoration: const InputDecoration(isDense: true, hintText: 'like playing, or game over'),
+          onSubmitted: (t) => Navigator.of(context).pop(t),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.of(context).pop(_c.text), child: const Text('OK')),
+        ],
+      );
 }

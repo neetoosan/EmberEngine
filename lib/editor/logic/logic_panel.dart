@@ -127,7 +127,7 @@ class _LogicPanelState extends State<LogicPanel> {
       jsonEncode([for (final r in d.rows) if (r.event.blockId == 'event.start') r.toJson()]);
 
   /// Undo steps are kept per project and file: another project's `Coin.rows` is another file.
-  static String historyKey(EmberProject p, String file) => '${p.id}::$file';
+  static String historyKey(EmberProject p, String file) => LogicHistory.keyOf(p.id, file);
 
   void _changed(EmberProject p, String file, RowsDoc before, RowsDoc after) {
     LogicFiles.save(p, file, after);
@@ -148,7 +148,7 @@ class _LogicPanelState extends State<LogicPanel> {
   /// The problems of [doc] by row or block id (blocks that can't become code,
   /// and the script's compile error), worked out whenever the logic is shown.
   Map<String, String> _problemsOf(EmberProject p, String file, RowsDoc doc, String text) {
-    final key = '${p.id}::$file::${GameValues.instance.all.map((v) => v.name).join(',')}::$text';
+    final key = '${p.id}::$file::${GameValues.instance.toJsonText()}::$text';
     if (_generated?.$1 != key) {
       final traced = generateRows(doc, logicName: LogicFiles.displayName(file), trace: true);
       _generated = (key, {for (final pr in traced.problems) pr.elementId: pr.message}, traced.lineToElement);
@@ -180,7 +180,8 @@ class _LogicPanelState extends State<LogicPanel> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: widget.engine,
+      // Game values: saving them can rewrite state blocks in every logic.
+      listenable: Listenable.merge([widget.engine, GameValues.instance]),
       builder: (context, _) {
         final p = widget.project;
         final e = widget.engine.selectedEntity;
@@ -306,11 +307,8 @@ class _LogicPanelState extends State<LogicPanel> {
   Future<void> _editLogicValues(EmberProject p, String file) async {
     final r = RowsDoc.parse(p.scripts[file] ?? '');
     if (r is! RowsLoaded) return;
-    final values = await LogicValuesDialog.show(context, r.doc);
-    if (values == null || !mounted) return;
-    final after = r.doc.copy()
-      ..values.clear()
-      ..values.addAll(values);
+    final after = await LogicValuesDialog.show(context, r.doc, logicName: LogicFiles.displayName(file));
+    if (after == null || !mounted) return;
     _changed(p, file, r.doc, after);
   }
 

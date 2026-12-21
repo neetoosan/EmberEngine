@@ -100,13 +100,18 @@ class LogicValue {
   final GameValueType type;
   final Object initial;
 
-  const LogicValue({required this.name, required this.type, required this.initial});
+  /// A per-object State value (an enemy's patrol / chase), as [GameValue.states].
+  final List<String>? states;
 
-  Map<String, Object?> toJson() => {'name': name, 'type': type.name, 'initial': initial};
+  const LogicValue({required this.name, required this.type, required this.initial, this.states});
+
+  bool get isState => states != null;
+
+  Map<String, Object?> toJson() => {'name': name, 'type': type.name, 'initial': initial, if (states != null) 'states': [...states!]};
 
   factory LogicValue.fromJson(Object? json) {
     final v = GameValue.fromJson(json is Map ? json : const {}); // same rules as game values
-    return LogicValue(name: v.name, type: v.type, initial: v.initial);
+    return LogicValue(name: v.name, type: v.type, initial: v.initial, states: v.states);
   }
 }
 

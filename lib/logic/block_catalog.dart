@@ -28,6 +28,12 @@ enum SlotType {
   /// A game value or a logic value: `{'game': name}` or `{'logic': name}`.
   valueRef,
 
+  /// A State value, stored like [valueRef]. Any other value is a problem.
+  stateValue,
+
+  /// One of the states of the block's `value` slot (a plain string).
+  stateOption,
+
   /// `self` or `other`.
   who,
 
@@ -93,6 +99,9 @@ class BlockDef {
   /// Shown when the pointer rests on the block in the tray.
   final String? help;
 
+  /// The tray's text, when it isn't the label with `[slot]`s.
+  final String? trayText;
+
   const BlockDef({
     required this.id,
     required this.kind,
@@ -109,6 +118,7 @@ class BlockDef {
     this.variants,
     this.variantSlot,
     this.help,
+    this.trayText,
   });
 
   SlotDef? slot(String name) {
@@ -124,6 +134,10 @@ class BlockDef {
 
 const _ops = ['==', '!=', '<', '<=', '>', '>='];
 const _who = SlotDef('who', SlotType.who, 'self', ['self', 'other']);
+
+/// The state blocks' slots. The editor fills both when the block is dropped.
+const _stateValue = SlotDef('value', SlotType.stateValue);
+const _stateOption = SlotDef('state', SlotType.stateOption);
 
 const List<BlockDef> _friendly = [
   // --- Events
@@ -152,6 +166,11 @@ const List<BlockDef> _friendly = [
       code: '{value} >= {target}',
       slots: [SlotDef('value', SlotType.valueRef, {'logic': 'score'}), SlotDef('target', SlotType.expression, 10)],
       callback: 'onUpdate(dt)'),
+  // Written by the generator itself (rows_generator.dart): it remembers the value between frames.
+  BlockDef(
+      id: 'event.stateBecomes', kind: BlockKind.event, category: 'Events', icon: '⇄', label: 'When {value} switches to {state}', code: '',
+      slots: [_stateValue, _stateOption], callback: 'onUpdate(dt)',
+      help: 'Runs once, on the frame the value becomes this state (and on the first frame if it already is).'),
   BlockDef(id: 'event.damaged', kind: BlockKind.event, category: 'Events', icon: '💥', label: 'When damaged', code: '', callback: 'onDamaged(amount, source)'),
   BlockDef(id: 'event.dies', kind: BlockKind.event, category: 'Events', icon: '💀', label: 'When it dies', code: '', callback: 'onDeath(killer)'),
   // Runs after the Platformer Controller moved (rows_generator.dart), only with 'Run and jump' in the logic.
@@ -168,6 +187,12 @@ const List<BlockDef> _friendly = [
   BlockDef(
       id: 'cond.compare', kind: BlockKind.condition, category: 'Conditions', icon: '?', label: '{a} {op} {b}', code: '{a} {op} {b}',
       slots: [SlotDef('a', SlotType.expression, {'logic': 'score'}), SlotDef('op', SlotType.choice, '>=', _ops), SlotDef('b', SlotType.expression, 10)]),
+  BlockDef(
+      id: 'cond.stateIs', kind: BlockKind.condition, category: 'Conditions', icon: '⇄', label: '{value} {is} {state}', code: '',
+      variantSlot: 'is',
+      variants: {'is': '{value} == {state}', 'is not': '{value} != {state}'},
+      slots: [_stateValue, SlotDef('is', SlotType.choice, 'is', ['is', 'is not']), _stateOption],
+      trayText: '[value] is / is not [state]'),
   BlockDef(
       id: 'cond.chance', kind: BlockKind.condition, category: 'Conditions', icon: '🎲', label: '{percent}% chance',
       code: 'chance({percent} / 100)', slots: [SlotDef('percent', SlotType.number, 50)]),
@@ -280,6 +305,9 @@ const List<BlockDef> _friendly = [
       code: 'spawn({template}, vec({x}, {y}));',
       slots: [SlotDef('template', SlotType.spawnTemplate, 'Bullet'), SlotDef('x', SlotType.expression, 0), SlotDef('y', SlotType.expression, 0)]),
   BlockDef(id: 'act.destroy', kind: BlockKind.action, category: 'Objects', icon: '✕', label: 'Destroy {who}', code: 'destroy({who});', slots: [_who]),
+  BlockDef(
+      id: 'act.setState', kind: BlockKind.action, category: 'Game flow', icon: '⇄', label: 'Switch {value} to {state}', code: '{value} = {state};',
+      slots: [_stateValue, _stateOption]),
   BlockDef(id: 'act.restart', kind: BlockKind.action, category: 'Game flow', icon: '↺', label: 'Restart the game', code: 'restart();'),
   BlockDef(
       id: 'act.level', kind: BlockKind.action, category: 'Game flow', icon: '🚪', label: 'Go to level {level}', code: 'loadLevel({level});',
