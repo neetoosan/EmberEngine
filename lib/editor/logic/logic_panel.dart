@@ -11,6 +11,7 @@ import '../../logic/logic_files.dart';
 import '../../logic/logic_history.dart';
 import '../../logic/rows_model.dart';
 import '../hub/project_manifest.dart';
+import '../script/script_workspace.dart';
 import '../shortcuts/editor_shortcuts.dart';
 import '../theme/ember_theme.dart';
 import 'block_tray.dart';
@@ -249,6 +250,15 @@ class _LogicPanelState extends State<LogicPanel> {
         _modeButton('Rows', _Mode.rows, const Key('logic-mode-rows')),
         _modeButton('Script', _Mode.script, const Key('logic-mode-script')),
         const Spacer(),
+        _guarded(
+          disabled: _playing,
+          child: (enabled) => TextButton.icon(
+            key: const Key('logic-values'),
+            onPressed: enabled ? () => _editLogicValues(p, file) : null,
+            icon: const Icon(Icons.tune, size: 14),
+            label: const Text('Logic values', style: small),
+          ),
+        ),
         TextButton.icon(
           onPressed: () => GameValuesDialog.show(context, p),
           icon: const Icon(Icons.functions, size: 14),
@@ -269,6 +279,17 @@ class _LogicPanelState extends State<LogicPanel> {
         ),
       ]),
     );
+  }
+
+  Future<void> _editLogicValues(EmberProject p, String file) async {
+    final r = RowsDoc.parse(p.scripts[file] ?? '');
+    if (r is! RowsLoaded) return;
+    final values = await LogicValuesDialog.show(context, r.doc);
+    if (values == null || !mounted) return;
+    final after = r.doc.copy()
+      ..values.clear()
+      ..values.addAll(values);
+    _changed(p, file, r.doc, after);
   }
 
   Widget _modeButton(String label, _Mode mode, Key key) {
@@ -353,8 +374,9 @@ class _LogicPanelState extends State<LogicPanel> {
       ),
     );
     if (ok != true) return;
-    LogicFiles.convertToCode(p, file);
+    final code = LogicFiles.convertToCode(p, file);
     LogicHistory.instance.clear(file);
+    ScriptWorkspaceController.instance.open(code); // edit it by hand from now on
     if (mounted) setState(() => _mode = _Mode.rows);
   }
 }

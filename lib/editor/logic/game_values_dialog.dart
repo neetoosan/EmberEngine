@@ -20,23 +20,88 @@ class _Draft {
   }
 }
 
-/// Edits the project's game values (Score, Lives…): name, type, starting
-/// value and when it resets.
-class GameValuesDialog extends StatefulWidget {
-  final EmberProject project;
-  const GameValuesDialog({super.key, required this.project});
+/// The project's game values (Score, Lives…).
+class GameValuesDialog {
+  GameValuesDialog._();
 
-  /// Shows the dialog; saving writes `game.values` and regenerates the logic.
-  static Future<void> show(BuildContext context, EmberProject project) =>
-      showDialog<void>(context: context, builder: (_) => GameValuesDialog(project: project));
-
-  @override
-  State<GameValuesDialog> createState() => _GameValuesDialogState();
+  /// Shows the table; saving writes `game.values` and regenerates every logic.
+  static Future<void> show(BuildContext context, EmberProject p) async {
+    final values = await ValuesDialog.show(
+      context,
+      title: 'Game values',
+      blurb: 'Values the whole game shares, like Score or Lives. Any block can use them.',
+      values: GameValues.instance.all,
+      keyPrefix: 'game-value',
+      showLifetime: true,
+    );
+    if (values == null) return;
+    GameValues.instance.set(values);
+    p.scripts[GameValues.fileName] = GameValues.instance.toJsonText();
+    // Regenerate every logic so blocks see the new values.
+    for (final f in LogicFiles.all(p)) {
+      final r = RowsDoc.parse(p.scripts[f]!);
+      if (r is RowsLoaded) LogicFiles.save(p, f, r.doc);
+    }
+  }
 }
 
-class _GameValuesDialogState extends State<GameValuesDialog> {
+/// One logic's own values (a coin's speed…): each object using the logic
+/// gets its own copy, shown in the Inspector.
+class LogicValuesDialog {
+  LogicValuesDialog._();
+
+  /// Shows the table for [doc]; returns the new values, or null if cancelled.
+  static Future<List<LogicValue>?> show(BuildContext context, RowsDoc doc) async {
+    final values = await ValuesDialog.show(
+      context,
+      title: 'Logic values',
+      blurb: 'Values of this logic, like a speed. Every object using it gets its own, which you can change in the Inspector.',
+      values: [for (final v in doc.values) GameValue(name: v.name, type: v.type, initial: v.initial)],
+      keyPrefix: 'logic-value',
+      showLifetime: false,
+    );
+    return values == null ? null : [for (final v in values) LogicValue(name: v.name, type: v.type, initial: v.initial)];
+  }
+}
+
+/// A table of named values: name, type, starting value and (for game
+/// values) when it resets. Pops the checked values on Save.
+class ValuesDialog extends StatefulWidget {
+  final String title;
+  final String blurb;
+  final List<GameValue> values;
+  final String keyPrefix;
+  final bool showLifetime;
+
+  const ValuesDialog({
+    super.key,
+    required this.title,
+    required this.blurb,
+    required this.values,
+    required this.keyPrefix,
+    required this.showLifetime,
+  });
+
+  static Future<List<GameValue>?> show(
+    BuildContext context, {
+    required String title,
+    required String blurb,
+    required List<GameValue> values,
+    required String keyPrefix,
+    required bool showLifetime,
+  }) =>
+      showDialog<List<GameValue>>(
+        context: context,
+        builder: (_) => ValuesDialog(title: title, blurb: blurb, values: values, keyPrefix: keyPrefix, showLifetime: showLifetime),
+      );
+
+  @override
+  State<ValuesDialog> createState() => _ValuesDialogState();
+}
+
+class _ValuesDialogState extends State<ValuesDialog> {
   late final List<_Draft> _rows = [
-    for (final v in GameValues.instance.all) _Draft(v.name, '${v.initial}', v.type, v.lifetime),
+    for (final v in widget.values) _Draft(v.name, '${v.initial}', v.type, v.lifetime),
   ];
   String? _error;
 
@@ -63,15 +128,7 @@ class _GameValuesDialogState extends State<GameValuesDialog> {
       }
       values.add(GameValue.fromJson({'name': name, 'type': r.type.name, 'initial': r.initial.text.trim(), 'lifetime': r.lifetime.name}));
     }
-    GameValues.instance.set(values);
-    final p = widget.project;
-    p.scripts[GameValues.fileName] = GameValues.instance.toJsonText();
-    // Regenerate every logic so blocks see the new values.
-    for (final f in LogicFiles.all(p)) {
-      final r = RowsDoc.parse(p.scripts[f]!);
-      if (r is RowsLoaded) LogicFiles.save(p, f, r.doc);
-    }
-    Navigator.of(context).pop();
+    Navigator.of(context).pop(values);
   }
 
   @override
@@ -79,12 +136,11 @@ class _GameValuesDialogState extends State<GameValuesDialog> {
     const small = TextStyle(fontSize: 12);
     return AlertDialog(
       backgroundColor: EmberTheme.surfacePanel,
-      title: const Text('Game values', style: TextStyle(fontSize: 14)),
+      title: Text(widget.title, style: const TextStyle(fontSize: 14)),
       content: SizedBox(
         width: 620,
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          const Text('Values the whole game shares, like Score or Lives. Any block can use them.',
-              style: TextStyle(fontSize: 11, color: EmberTheme.textMuted)),
+          Text(widget.blurb, style: const TextStyle(fontSize: 11, color: EmberTheme.textMuted)),
           const SizedBox(height: 8),
           for (var i = 0; i < _rows.length; i++)
             Padding(
@@ -93,7 +149,7 @@ class _GameValuesDialogState extends State<GameValuesDialog> {
                 Expanded(
                   flex: 3,
                   child: TextField(
-                    key: const Key('game-value-name'),
+                    key: Key('${widget.keyPrefix}-name'),
                     controller: _rows[i].name,
                     style: small,
                     decoration: const InputDecoration(isDense: true, hintText: 'name'),
@@ -114,21 +170,24 @@ class _GameValuesDialogState extends State<GameValuesDialog> {
                 Expanded(
                   flex: 2,
                   child: TextField(
+                    key: Key('${widget.keyPrefix}-initial'),
                     controller: _rows[i].initial,
                     style: small,
                     decoration: const InputDecoration(isDense: true, hintText: 'starts at'),
                   ),
                 ),
-                const SizedBox(width: 6),
-                DropdownButton<GameValueLifetime>(
-                  value: _rows[i].lifetime,
-                  style: small,
-                  items: const [
-                    DropdownMenuItem(value: GameValueLifetime.resetOnRestart, child: Text('Reset on restart')),
-                    DropdownMenuItem(value: GameValueLifetime.keepForRun, child: Text('Keep for the whole run')),
-                  ],
-                  onChanged: (v) => setState(() => _rows[i].lifetime = v ?? GameValueLifetime.resetOnRestart),
-                ),
+                if (widget.showLifetime) ...[
+                  const SizedBox(width: 6),
+                  DropdownButton<GameValueLifetime>(
+                    value: _rows[i].lifetime,
+                    style: small,
+                    items: const [
+                      DropdownMenuItem(value: GameValueLifetime.resetOnRestart, child: Text('Reset on restart')),
+                      DropdownMenuItem(value: GameValueLifetime.keepForRun, child: Text('Keep for the whole run')),
+                    ],
+                    onChanged: (v) => setState(() => _rows[i].lifetime = v ?? GameValueLifetime.resetOnRestart),
+                  ),
+                ],
                 IconButton(
                   tooltip: 'Remove',
                   iconSize: 16,

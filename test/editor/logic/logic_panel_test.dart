@@ -14,6 +14,7 @@ import 'package:ember_engine/editor/logic/logic_panel.dart';
 import 'package:ember_engine/editor/panels/bottom_drawer.dart';
 import 'package:ember_engine/editor/panels/inspector_panel.dart';
 import 'package:ember_engine/editor/project_session.dart';
+import 'package:ember_engine/editor/script/script_workspace.dart';
 import 'package:ember_engine/logic/logic_files.dart';
 import 'package:ember_engine/logic/logic_history.dart';
 import 'package:ember_engine/logic/rows_model.dart';
@@ -176,6 +177,71 @@ void main() {
     engine.stop();
     ProjectSession.instance.end();
     await tester.pump();
+  });
+
+  testWidgets('Logic values: add one and it becomes a variable of the logic', (tester) async {
+    coinWithLogic();
+    await pumpPanel(tester);
+    await tester.tap(find.byKey(const Key('logic-values')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add value'));
+    await tester.pump();
+    await tester.enterText(find.byKey(const Key('logic-value-name')), 'speed');
+    await tester.enterText(find.byKey(const Key('logic-value-initial')), '5');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    final doc = (RowsDoc.parse(p.scripts['Coin.rows']!) as RowsLoaded).doc;
+    expect(doc.values.single.name, 'speed');
+    expect(doc.values.single.initial, 5);
+    expect(p.scripts['Coin.rows.ember'], contains('var speed = 5;'));
+  });
+
+  testWidgets('Logic values reject a duplicate name and save nothing', (tester) async {
+    coinWithLogic();
+    await pumpPanel(tester);
+    final before = p.scripts['Coin.rows'];
+    await tester.tap(find.byKey(const Key('logic-values')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add value'));
+    await tester.pump();
+    await tester.tap(find.text('Add value'));
+    await tester.pump();
+    final names = find.byKey(const Key('logic-value-name'));
+    await tester.enterText(names.at(0), 'speed');
+    await tester.enterText(names.at(1), 'speed');
+    await tester.tap(find.text('Save'));
+    await tester.pump();
+    expect(find.textContaining('used twice'), findsOneWidget);
+    expect(p.scripts['Coin.rows'], before);
+  });
+
+  testWidgets('Logic values are locked during Play', (tester) async {
+    coinWithLogic();
+    await pumpPanel(tester);
+    engine.play();
+    engine.pause();
+    await tester.pump();
+    expect(tester.widget<TextButton>(find.byKey(const Key('logic-values'))).onPressed, isNull);
+    expect(find.byTooltip('Stop to change this'), findsWidgets);
+    engine.stop();
+    await tester.pump();
+  });
+
+  testWidgets('Convert to code opens the new script in the Script workspace', (tester) async {
+    coinWithLogic();
+    await pumpPanel(tester);
+    final opened = <String>[];
+    void listener() => opened.add(ScriptWorkspaceController.instance.pendingFile!);
+    ScriptWorkspaceController.instance.addListener(listener);
+    addTearDown(() => ScriptWorkspaceController.instance.removeListener(listener));
+    await tester.tap(find.byKey(const Key('logic-mode-script')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Convert to code'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, 'Convert to code').last);
+    await tester.pumpAndSettle();
+    expect(p.scripts.containsKey('Coin.rows'), isFalse);
+    expect(opened, ['Coin.ember']);
   });
 
   test('with the Logic tab open the game view keeps at least 30% and 180 px', () {
