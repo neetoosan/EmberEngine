@@ -5,9 +5,11 @@ import '../../logic/block_catalog.dart';
 import '../../logic/logic_files.dart';
 import '../../logic/logic_trace.dart';
 import '../../logic/rows_model.dart';
+import '../../logic/text_parts.dart';
 import '../../scripting/game_values.dart';
 import '../../scripting/script_library.dart';
 import '../theme/ember_theme.dart';
+import 'text_values_dialog.dart';
 
 /// Short text for a slot value, as shown on its pill.
 String slotDisplay(SlotDef slot, Object? value) {
@@ -15,7 +17,8 @@ String slotDisplay(SlotDef slot, Object? value) {
   return switch (v) {
     final Map m when m['game'] != null => '${m['game']}',
     final Map m when m['logic'] != null => '${m['logic']}',
-    final Map m when m['text'] != null => '"${m['text']}"',
+    final Map m when m['text'] != null => textPartsDisplay([TextPiece('${m['text']}')]),
+    final Map m when m.containsKey('parts') => textPartsOf(m) == null ? 'damaged text' : textPartsDisplay(textPartsOf(m)!),
     final Map m when m['formula'] != null => '${m['formula']}',
     final Map m when m['kind'] == 'any' => 'anything',
     final Map m when m['kind'] == 'name' => 'object ${m['value']}',
@@ -59,6 +62,10 @@ class BlockChip extends StatelessWidget {
   /// The logic's own values (offered in value pickers).
   final List<String> logicValues;
 
+  /// The same values with their types and starting values (for the Text
+  /// editor's preview). Values only named in [logicValues] preview as blank.
+  final List<LogicValue> logicValueDefs;
+
   const BlockChip({
     super.key,
     required this.use,
@@ -68,6 +75,7 @@ class BlockChip extends StatelessWidget {
     this.onRemove,
     this.problem,
     this.logicValues = const [],
+    this.logicValueDefs = const [],
   });
 
   @override
@@ -202,6 +210,12 @@ class BlockChip extends StatelessWidget {
         });
         if (v != null) _set(slot, v);
       case SlotType.expression:
+        final asText = _asText(current);
+        if (slot.textFirst && asText != null) {
+          final v = await _textValues(context, asText);
+          if (v != null) _set(slot, v);
+          return;
+        }
         final initial = switch (current) {
           final Map m when m['text'] != null => '"${m['text']}"',
           final Map m when m['formula'] != null => '${m['formula']}',
@@ -214,8 +228,14 @@ class BlockChip extends StatelessWidget {
         final v = await _textDialog(context, slot, initial, parseExpression, picks: [
           for (final g in games) ('$g (game)', {'game': g}),
           for (final l in logicValues) (l, {'logic': l}),
-        ]);
-        if (v != null) _set(slot, v);
+        ], textWithValues: true);
+        if (!context.mounted) return;
+        if (identical(v, _openTextEditor)) {
+          final t = await _textValues(context, asText ?? const []);
+          if (t != null) _set(slot, t);
+        } else if (v != null) {
+          _set(slot, v);
+        }
       case SlotType.code:
         final v = await _textDialog(context, slot, '${current ?? ''}', (t) {
           final ok = EmberScripts.check('code', 'void _f(dt, other) {\n$t\n}') == null;
@@ -227,6 +247,22 @@ class BlockChip extends StatelessWidget {
             suggestions: _suggestions(slot.type));
         if (v != null) _set(slot, v);
     }
+  }
+
+  /// [v] as a text with values, if it can be one: text, parts, a single
+  /// value, a number or a flag. Null for formulas and value blocks.
+  static List<TextPart>? _asText(Object? v) => textPartsOf(v) ?? (v is num || v is bool ? [TextPiece('$v')] : null);
+
+  Future<Object?> _textValues(BuildContext context, List<TextPart> initial) {
+    final defs = [
+      ...logicValueDefs,
+      for (final name in logicValues)
+        if (!logicValueDefs.any((d) => d.name == name)) LogicValue(name: name, type: GameValueType.text, initial: ''),
+    ];
+    return showDialog<Object?>(
+      context: context,
+      builder: (_) => TextValuesDialog(initial: initial, logic: defs, game: GameValues.instance.all),
+    );
   }
 
   List<String> _suggestions(SlotType type) {
@@ -273,6 +309,7 @@ class BlockChip extends StatelessWidget {
     bool multiline = false,
     List<String> suggestions = const [],
     List<(String, Object)> picks = const [],
+    bool textWithValues = false,
   }) =>
       showDialog<Object?>(
         context: context,
@@ -283,9 +320,13 @@ class BlockChip extends StatelessWidget {
           multiline: multiline,
           suggestions: suggestions,
           picks: picks,
+          textWithValues: textWithValues,
         ),
       );
 }
+
+/// What the formula dialog pops when "Text with values" is chosen.
+const Object _openTextEditor = #openTextEditor;
 
 class _SlotTextDialog extends StatefulWidget {
   final String title, initial;
@@ -293,6 +334,9 @@ class _SlotTextDialog extends StatefulWidget {
   final bool multiline;
   final List<String> suggestions;
   final List<(String, Object)> picks;
+
+  /// Offers a "Text with values" button that hands over to the Text editor.
+  final bool textWithValues;
   const _SlotTextDialog({
     required this.title,
     required this.initial,
@@ -300,6 +344,7 @@ class _SlotTextDialog extends StatefulWidget {
     required this.multiline,
     required this.suggestions,
     required this.picks,
+    this.textWithValues = false,
   });
 
   @override
@@ -360,6 +405,8 @@ class _SlotTextDialogState extends State<_SlotTextDialog> {
         ]),
       ),
       actions: [
+        if (widget.textWithValues)
+          TextButton(onPressed: () => Navigator.of(context).pop(_openTextEditor), child: const Text('Text with values')),
         TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
         TextButton(onPressed: _error == null ? _ok : null, child: const Text('OK')),
       ],

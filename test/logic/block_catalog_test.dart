@@ -98,4 +98,13 @@ void main() {
     expect(BlockCatalog.instance.byId('act.addPerSecond')!.needsDt, isTrue);
     expect(BlockCatalog.instance.byId('act.add')!.needsDt, isFalse);
   });
+
+  test('the Set text block opens the Text editor first; other expression slots do not', () {
+    final text = BlockCatalog.instance.byId('act.text')!.slot('text')!;
+    expect(text.textFirst, isTrue);
+    expect(text.type, SlotType.expression);
+    expect(text.defaultValue, {'text': 'Hello'});
+    expect(BlockCatalog.instance.byId('act.set')!.slot('value')!.textFirst, isFalse);
+    expect(BlockCatalog.instance.friendly.expand((b) => b.slots).where((s) => s.textFirst).length, 1);
+  });
 }

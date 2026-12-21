@@ -267,6 +267,7 @@ class _RowsEditorState extends State<RowsEditor> {
         readOnly: widget.readOnly,
         problem: widget.problems[use.id],
         logicValues: values,
+        logicValueDefs: doc.values,
         onRemove: onRemove,
         onChanged: (u) => _edit((d) {
           final r = _row(d, row.id);

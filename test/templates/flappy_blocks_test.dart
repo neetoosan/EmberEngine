@@ -199,4 +199,40 @@ void main() {
     final hMoved = h0 - engine.activeScene.findByName('Hills')!.getComponent<Transform2DComponent>()!.position.x;
     expect(hMoved, closeTo(gMoved * 0.25, 1.5));
   });
+
+  test('texts use values directly: no finalScore copy, no formula building text with \$', () {
+    final files = flappyBlocksFiles();
+    final bird = (RowsDoc.parse(files['Bird.rows']!) as RowsLoaded).doc;
+    expect(bird.values.map((v) => v.name), isNot(contains('finalScore')));
+    final formulas = <String>[];
+    void walk(Object? v) {
+      if (v is Map) {
+        if (v['formula'] is String) formulas.add(v['formula'] as String);
+        v.values.forEach(walk);
+      } else if (v is List) {
+        v.forEach(walk);
+      }
+    }
+
+    for (final f in files.keys.where(LogicFiles.isLogicFile)) {
+      final doc = (RowsDoc.parse(files[f]!) as RowsLoaded).doc;
+      for (final b in doc.rows.expand((r) => r.blocks)) {
+        walk(b.args);
+      }
+    }
+    expect(formulas, isNotEmpty);
+    expect(formulas.where((f) => f.contains(r'$')), isEmpty);
+    expect(files['Bird.rows.ember'], contains(r'${Game.data["score"].round()}'));
+  });
+
+  test('game over shows the score and the saved best', () {
+    SaveData.instance.setInt('best', 7);
+    tapToFlap();
+    EmberScripts.instance.gameData['score'] = 3;
+    scriptOf('Bird').instance!.fields['alive'] = false;
+    engine.step();
+    expect(game('state'), 'dead');
+    expect(text('MessageText'), 'GAME OVER\n\nScore 3    Best 7\n\nClick or Space to retry');
+    expect(SaveData.instance.getInt('best'), 7);
+  });
 }

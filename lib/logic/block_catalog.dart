@@ -45,7 +45,17 @@ class SlotDef {
   /// For [SlotType.choice]: the allowed values.
   final List<String> choices;
 
-  const SlotDef(this.name, this.type, [this.defaultValue, this.choices = const []]);
+  /// For [SlotType.expression]: tapping it opens the Text editor (text with
+  /// values) instead of the formula dialog.
+  final bool textFirst;
+
+  const SlotDef(this.name, this.type, [this.defaultValue, this.choices = const []]) : textFirst = false;
+
+  /// An expression slot that is usually text, so it opens the Text editor.
+  const SlotDef.textFirst(this.name, [this.defaultValue])
+      : type = SlotType.expression,
+        choices = const [],
+        textFirst = true;
 }
 
 class BlockDef {
@@ -176,7 +186,7 @@ const List<BlockDef> _friendly = [
   BlockDef(
       id: 'act.text', kind: BlockKind.action, category: 'Look and sound', icon: 'T', label: 'Set text of {entityName} to {text}',
       code: 'setText({entityName}, {text});',
-      slots: [SlotDef('entityName', SlotType.entityName, 'ScoreText'), SlotDef('text', SlotType.expression, {'text': 'Hello'})]),
+      slots: [SlotDef('entityName', SlotType.entityName, 'ScoreText'), SlotDef.textFirst('text', {'text': 'Hello'})]),
   BlockDef(
       id: 'act.sound', kind: BlockKind.action, category: 'Look and sound', icon: '♪', label: 'Play sound {sound} at volume {volume}',
       code: 'playSound({sound}, volume: {volume});',

@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math_64.dart';
 import 'package:ember_engine/core/entity.dart';
 import 'package:ember_engine/core/transform3d.dart';
 import 'package:ember_engine/editor/logic/block_chip.dart';
 import 'package:ember_engine/editor/logic/block_tray.dart';
+import 'package:ember_engine/logic/block_catalog.dart';
 import 'package:ember_engine/logic/logic_trace.dart';
 import 'package:ember_engine/logic/rows_model.dart';
 import 'package:ember_engine/scripting/game_values.dart';
@@ -99,5 +101,150 @@ void main() {
     expect(tile, findsOneWidget);
     expect(find.descendant(of: tile, matching: find.text('2D only')), findsOneWidget);
     expect(find.ancestor(of: tile, matching: find.byType(Draggable<BlockDragData>)), findsNothing);
+  });
+
+  group('text with values', () {
+    const best = LogicValue(name: 'best', type: GameValueType.number, initial: 7);
+    BlockUse setText(Object? text) => BlockUse(id: 'b5', blockId: 'act.text', args: {'entityName': 'Msg', 'text': text});
+
+    Future<void> pumpChip(WidgetTester tester, BlockUse use, ValueChanged<BlockUse> onChanged) => tester.pumpWidget(host(BlockChip(
+          use: use,
+          logicFile: 'Coin.rows',
+          readOnly: false,
+          onChanged: onChanged,
+          logicValues: const ['best'],
+          logicValueDefs: const [best],
+        )));
+
+    final field = find.byKey(const Key('text-editor-field'));
+    String fieldText(WidgetTester tester) => tester.widget<TextField>(field).controller!.text;
+
+    test('the pill shows text with [name] for values and ⏎ for newlines, cut with …', () {
+      final slot = BlockCatalog.instance.byId('act.text')!.slot('text')!;
+      expect(
+          slotDisplay(slot, {
+            'parts': [
+              {'text': 'GAME OVER\n\nScore '},
+              {'game': 'score'},
+              {'text': '    Best '},
+              {'logic': 'best'},
+              {'text': '\n\nClick or Space to retry'},
+            ],
+          }),
+          '"GAME OVER⏎⏎Score [score]    Best [best]⏎…"');
+      expect(slotDisplay(slot, {'text': 'GET READY\n\nClick'}), '"GET READY⏎⏎Click"');
+      expect(slotDisplay(slot, null), '"Hello"');
+      expect(slotDisplay(slot, {'parts': 'broken'}), 'damaged text');
+    });
+
+    testWidgets('+ Value inserts at the cursor, Enter keeps editing, Save stores the parts', (tester) async {
+      BlockUse? changed;
+      await pumpChip(tester, setText({'text': 'Score  pts'}), (u) => changed = u);
+      await tester.tap(find.text('"Score  pts"'));
+      await tester.pumpAndSettle();
+      expect(field, findsOneWidget, reason: 'the text slot opens the Text editor first');
+
+      await tester.tap(field);
+      await tester.pump();
+      tester.testTextInput.updateEditingValue(const TextEditingValue(text: 'Score  pts', selection: TextSelection.collapsed(offset: 6)));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('text-add-value')));
+      await tester.pumpAndSettle();
+      final logicItem = find.text('best'), gameItem = find.text('score · game');
+      expect(tester.getTopLeft(logicItem).dy, lessThan(tester.getTopLeft(gameItem).dy), reason: "this logic's values come first");
+      await tester.tap(gameItem);
+      await tester.pumpAndSettle();
+      expect(fieldText(tester), 'Score [score] pts');
+
+      // Enter is a newline, not Save: the dialog stays open.
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.testTextInput.receiveAction(TextInputAction.newline);
+      await tester.pumpAndSettle();
+      expect(field, findsOneWidget);
+      expect(changed, isNull);
+      expect(tester.widget<TextField>(field).maxLines, isNot(1));
+      expect(tester.widget<TextField>(field).keyboardType, TextInputType.multiline);
+
+      tester.testTextInput.updateEditingValue(const TextEditingValue(text: 'Score [score] pts\nBest [best:1]', selection: TextSelection.collapsed(offset: 30)));
+      await tester.pump();
+      expect(find.byKey(const Key('text-preview')), findsOneWidget);
+      expect(tester.widget<Text>(find.byKey(const Key('text-preview'))).data, 'Score 0 pts\nBest 7.0');
+
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(changed!.args['text'], {
+        'parts': [
+          {'text': 'Score '},
+          {'game': 'score'},
+          {'text': ' pts\nBest '},
+          {'logic': 'best', 'digits': 1},
+        ],
+      });
+      expect(field, findsNothing);
+    });
+
+    testWidgets('an unknown [x] is an inline error and blocks saving', (tester) async {
+      BlockUse? changed;
+      await pumpChip(tester, setText(null), (u) => changed = u);
+      await tester.tap(find.text('"Hello"'));
+      await tester.pumpAndSettle();
+      await tester.enterText(field, 'Hi [x]');
+      await tester.pump();
+      expect(find.text('There is no value called x'), findsOneWidget);
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(changed, isNull);
+      expect(field, findsOneWidget);
+    });
+
+    testWidgets('Ctrl+Enter saves; text without values saves as plain text', (tester) async {
+      BlockUse? changed;
+      await pumpChip(tester, setText(null), (u) => changed = u);
+      await tester.tap(find.text('"Hello"'));
+      await tester.pumpAndSettle();
+      expect(fieldText(tester), 'Hello');
+      await tester.enterText(field, 'Hi [[there]');
+      await tester.pump();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(changed!.args['text'], {'text': 'Hi [there]'});
+    });
+
+    testWidgets('a stored text with values opens with [name] in the field', (tester) async {
+      await pumpChip(
+          tester,
+          setText({
+            'parts': [
+              {'text': 'Best ['},
+              {'logic': 'best'},
+            ],
+          }),
+          (_) {});
+      await tester.tap(find.text('"Best [[best]"'));
+      await tester.pumpAndSettle();
+      expect(fieldText(tester), 'Best [[[best]');
+    });
+
+    testWidgets('the formula dialog has a "Text with values" button that opens the Text editor', (tester) async {
+      BlockUse? changed;
+      final set = BlockUse(id: 'b6', blockId: 'act.set', args: {'target': {'logic': 'best'}, 'value': 0});
+      await pumpChip(tester, set, (u) => changed = u);
+      await tester.tap(find.text('0'));
+      await tester.pumpAndSettle();
+      expect(field, findsNothing, reason: 'other expression slots open the formula dialog');
+      await tester.tap(find.text('Text with values'));
+      await tester.pumpAndSettle();
+      await tester.enterText(field, 'Best [best]');
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(changed!.args['value'], {
+        'parts': [
+          {'text': 'Best '},
+          {'logic': 'best'},
+        ],
+      });
+    });
   });
 }

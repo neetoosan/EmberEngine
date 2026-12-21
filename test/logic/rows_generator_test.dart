@@ -13,6 +13,7 @@ import 'package:ember_engine/logic/rows_model.dart';
 import 'package:ember_engine/scripting/game_values.dart';
 import 'package:ember_engine/scripting/script_library.dart';
 import 'package:ember_engine/subsystems/two_d/flame_components.dart';
+import 'package:ember_engine/subsystems/ui/ui_text.dart';
 
 EmberEngine get engine => EmberEngine.instance;
 EmberScripts get scripts => EmberScripts.instance;
@@ -268,5 +269,173 @@ void main() {
     if (doc == null) return; // refusing the file at parse time is also fine
     final g = generateRows(doc, logicName: 'Broken');
     expect(g.problems.map((p) => p.elementId), contains('b2'));
+  });
+
+  group('text with values', () {
+    const stateValue = GameValue(name: 'state', type: GameValueType.text, initial: 'ready');
+    const best = LogicValue(name: 'best', type: GameValueType.number, initial: 0);
+
+    setUp(() => GameValues.instance.set([scoreValue, stateValue]));
+
+    /// When the game starts → set the text of Msg to [text]. The action is b3.
+    RowsDoc textDoc(Object? text, {List<LogicValue> values = const []}) {
+      final d = RowsDoc()..values.addAll(values);
+      d.rows.add(EventRow(id: d.newId('r'), event: use(d, 'event.start'), actions: [
+        use(d, 'act.text', {'entityName': 'Msg', 'text': text}),
+      ]));
+      return d;
+    }
+
+    /// Runs [d] with [data] as game values and returns what Msg shows.
+    String shown(RowsDoc d, {Map<String, Object?> data = const {}}) {
+      engine.stop();
+      final g = generateRows(d, logicName: 'T');
+      expect(g.problems, isEmpty);
+      runScript('T.rows.ember', g.source);
+      final msg = EmberEntity(name: 'Msg')..addComponent(UITextComponent(text: ''));
+      final e = box('T', Vector2.zero(), script: 'T.rows.ember');
+      // Play resets Game.data to the starting values, so start there.
+      GameValues.instance.set([
+        for (final v in GameValues.instance.all) data.containsKey(v.name) ? GameValue(name: v.name, type: v.type, initial: data[v.name]!) : v,
+      ]);
+      engine.loadScene(EmberScene()..addEntity(msg)..addEntity(e));
+      engine.step();
+      expect(scripts.problems, isEmpty);
+      return msg.getComponent<UITextComponent>()!.text;
+    }
+
+    Map<String, Object?> parts(List<Object> p) => {'parts': p};
+
+    test('game and logic values render inside one string, and it compiles', () {
+      final d = textDoc(
+          parts([
+            {'text': 'GAME OVER\n\nScore '},
+            {'game': 'score'},
+            {'text': '    Best '},
+            {'logic': 'best', 'digits': 0},
+            {'text': '\n\nClick or Space to retry'},
+          ]),
+          values: [best]);
+      final src = generateRows(d, logicName: 'T').source;
+      expect(src.split('\n'), contains(r'  setText("Msg", "GAME OVER\n\nScore ${Game.data["score"].round()}    Best ${best.round()}\n\nClick or Space to retry");'));
+      expect(EmberScripts.check('t.ember', src), isNull);
+    });
+
+    test('numbers print rounded, or with the digits asked for', () {
+      final d = textDoc(parts([
+        {'game': 'score'},
+      ]));
+      expect(shown(d, data: {'score': 12.6}), '13');
+      expect(shown(d, data: {'score': 5.0}), '5');
+      expect(shown(d, data: {'score': 12.5}), '13');
+      final one = textDoc(parts([
+        {'game': 'score', 'digits': 1},
+      ]));
+      expect(generateRows(one, logicName: 'T').source, contains(r'${Game.data["score"].toStringAsFixed(1)}'));
+      expect(shown(one, data: {'score': 12.64}), '12.6');
+      final two = textDoc(parts([
+        {'game': 'score', 'digits': 2},
+      ]));
+      expect(shown(two, data: {'score': 3}), '3.00');
+    });
+
+    test('a text value is not rounded', () {
+      final d = textDoc(parts([
+        {'text': 'State: '},
+        {'game': 'state'},
+      ]));
+      final src = generateRows(d, logicName: 'T').source;
+      expect(src, contains(r'"State: ${Game.data["state"]}"'));
+      expect(src, isNot(contains('.round()')));
+      expect(shown(d, data: {'state': 'dead'}), 'State: dead');
+    });
+
+    test('typed text is only data: quotes, \$, \${}, backslashes, braces and brackets print as typed', () {
+      const typed = 'He said "hi" \$score \${1+1} C:\\dir {x} [y]\nnext line';
+      expect(shown(textDoc(parts([{'text': typed}]))), typed);
+      expect(shown(textDoc(parts([{'text': typed}, {'game': 'score'}])), data: {'score': 2}), '${typed}2');
+    });
+
+    test('text cannot break out of its string', () {
+      const evil = '"); restart(); ("';
+      final d = textDoc(parts([{'text': evil}, {'game': 'score'}]));
+      expect(shown(d, data: {'score': 1}), '${evil}1');
+      final before = engine.activeScene;
+      frames(3);
+      expect(identical(engine.activeScene, before), isTrue, reason: 'restart was not called');
+    });
+
+    test('a missing game value inside text → a problem on the action, which is left out', () {
+      final d = textDoc(parts([{'text': 'Lives '}, {'game': 'ghost'}]));
+      final g = generateRows(d, logicName: 'T');
+      expect(g.problems.single.elementId, 'b3');
+      expect(g.problems.single.message, contains('ghost'));
+      expect(g.source, isNot(contains('setText')));
+      expect(EmberScripts.check('t.ember', g.source), isNull);
+    });
+
+    test('a missing logic value inside text → a problem on the action, which is left out', () {
+      final d = textDoc(parts([{'text': 'Best '}, {'logic': 'nope'}]));
+      final g = generateRows(d, logicName: 'T');
+      expect(g.problems.single.elementId, 'b3');
+      expect(g.problems.single.message, contains('nope'));
+      expect(g.source, isNot(contains('setText')));
+    });
+
+    test('malformed parts → a problem, not a crash', () {
+      for (final bad in <Object>[
+        {'parts': 'GAME OVER'}, // not a list
+        parts([{'colour': 'red'}]), // unknown key
+        parts([{'text': 'a', 'game': 'score'}]), // unknown key next to text
+        parts(['plain']), // a part that is not an object
+        parts([{'game': 'score', 'digits': 3}]), // digits out of range
+        parts([{'game': 'score', 'digits': 'two'}]),
+      ]) {
+        final g = generateRows(textDoc(bad), logicName: 'T');
+        expect(g.problems.map((p) => p.elementId), ['b3'], reason: '$bad');
+        expect(g.source, isNot(contains('setText')), reason: '$bad');
+      }
+    });
+
+    test('parts without values generate the same code as plain text', () {
+      final plain = generateRows(textDoc({'text': r'Say "hi" for $5' '\n' r'now \o/'}), logicName: 'T').source;
+      final split = generateRows(
+          textDoc(parts([
+            {'text': 'Say "hi" '},
+            {'text': r'for $5' '\n'},
+            {'text': r'now \o/'},
+          ])),
+          logicName: 'T');
+      expect(split.problems, isEmpty);
+      expect(split.source, plain);
+    });
+
+    test('empty parts → ""', () {
+      final src = generateRows(textDoc(parts([])), logicName: 'T').source;
+      expect(src, contains('setText("Msg", "");'));
+    });
+
+    test('values are always written as \${...}, so text right after them stays text', () {
+      final d = textDoc(parts([{'logic': 'best'}, {'text': 'pts'}]), values: [const LogicValue(name: 'best', type: GameValueType.text, initial: '')]);
+      expect(generateRows(d, logicName: 'T').source, contains(r'"${best}pts"'));
+    });
+
+    test('newlines in text never break a row comment', () {
+      Object nasty(int i) => i.isEven ? {'text': 'a\nrestart();\r\nb'} : parts([{'text': 'a\nrestart();\n'}, {'game': 'score'}]);
+      for (var i = 0; i < 2; i++) {
+        final d = RowsDoc()..values.add(const LogicValue(name: 'n', type: GameValueType.number, initial: 0));
+        d.rows.add(EventRow(id: d.newId('r'), event: use(d, 'event.reaches', {'value': {'logic': 'n'}, 'target': nasty(i)}), actions: [use(d, 'act.restart')]));
+        d.rows.add(EventRow(id: d.newId('r'), event: use(d, 'event.button', {'name': 'go\nrestart();'}), actions: [use(d, 'act.restart')]));
+        final g = generateRows(d, logicName: 'T');
+        for (final line in g.source.split('\n')) {
+          final t = line.trim();
+          // restart(); only as a real action line, or as data inside a string
+          expect(t.startsWith('//') || !t.contains('restart();') || t == 'restart();' || t.contains('"'), isTrue, reason: line);
+          expect(line.trim(), isNot(startsWith('b')), reason: line);
+        }
+        expect(g.source.split('\n').where((l) => l.contains('// Row')), hasLength(2));
+        expect(EmberScripts.check('t.ember', g.source), isNull);
+      }
+    });
   });
 }

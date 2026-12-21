@@ -184,6 +184,23 @@ void main() {
       expect(i.details, allOf(contains('Coin.rows row 1'), contains('score')));
     });
 
+    test('a missing game value inside a text with values names the logic, the row and the value', () async {
+      logic(b('e1', 'event.start'), [
+        b('a1', 'act.text', {
+          'entityName': 'Coin',
+          'text': {
+            'parts': [
+              {'text': 'Lives '},
+              {'game': 'lives'},
+            ],
+          },
+        }),
+      ]);
+      final i = item(await check(p), 'Logic blocks');
+      expect(i.status, HealthStatus.failed);
+      expect(i.details, allOf(contains('Coin.rows row 1'), contains('lives')));
+    });
+
     test('a missing game value is fine once game.values declares it', () async {
       logic(b('e1', 'event.start'), [b('a1', 'act.add', {'amount': 1, 'target': {'game': 'score'}})]);
       p.scripts[GameValues.fileName] = '[{"name":"score","type":"number","initial":0}]';

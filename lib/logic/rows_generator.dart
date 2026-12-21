@@ -12,6 +12,7 @@ import '../scripting/game_values.dart';
 import '../scripting/script_library.dart';
 import 'block_catalog.dart';
 import 'rows_model.dart';
+import 'text_parts.dart';
 
 class GenerationProblem {
   final String elementId;
@@ -50,8 +51,12 @@ const _callbackOrder = [
 ];
 
 /// An Ember Script string literal for [text].
-String emberString(String text) {
-  final b = StringBuffer('"');
+String emberString(String text) => '"${_escapeBody(text)}"';
+
+/// [text] escaped for the inside of an Ember Script string literal (no
+/// quotes around it): every `$` is `\$`, so typed text never interpolates.
+String _escapeBody(String text) {
+  final b = StringBuffer();
   for (final r in text.runes) {
     final c = String.fromCharCode(r);
     b.write(switch (c) {
@@ -64,7 +69,6 @@ String emberString(String text) {
       _ => c,
     });
   }
-  b.write('"');
   return b.toString();
 }
 
@@ -78,23 +82,51 @@ String _literal(Object v) => switch (v) {
 /// The code for one slot value. Throws [SlotRenderError] when it can't be
 /// written: a missing game/logic value (when [gameValues]/[logicValues] are
 /// given), a broken formula, `other` where there is no other object.
+///
+/// [gameValues] and [logicValues] map each value's name to its type; the
+/// type decides how a value prints inside text (numbers are rounded).
 String renderSlot(
   SlotDef slot,
   Object? value, {
-  Set<String>? gameValues,
-  Set<String>? logicValues,
+  Map<String, GameValueType>? gameValues,
+  Map<String, GameValueType>? logicValues,
   bool hasOther = true,
   BlockCatalog? catalog,
 }) {
   final v = value ?? slot.defaultValue;
   String game(String name) {
-    if (gameValues != null && !gameValues.contains(name)) throw SlotRenderError('There is no game value called "$name".');
+    if (gameValues != null && !gameValues.containsKey(name)) throw SlotRenderError('There is no game value called "$name".');
     return 'Game.data[${emberString(name)}]';
   }
 
   String logic(String name) {
-    if (logicValues != null && !logicValues.contains(name)) throw SlotRenderError('This logic has no value called "$name".');
+    if (logicValues != null && !logicValues.containsKey(name)) throw SlotRenderError('This logic has no value called "$name".');
     return name;
+  }
+
+  /// `"...${value}..."` for a text with values (`{'parts': …}`, see
+  /// text_parts.dart). Values are always `${…}`, never `$name`.
+  String textWith(Object? parts) {
+    if (parts is! List) throw SlotRenderError('"${slot.name}" holds damaged text.');
+    final b = StringBuffer('"');
+    for (final p in parts) {
+      final part = textPartOf(p);
+      switch (part) {
+        case null:
+          throw SlotRenderError('"${slot.name}" holds damaged text.');
+        case TextPiece(:final text):
+          b.write(_escapeBody(text));
+        case ValuePiece(:final name, :final isGame, :final digits):
+          final code = isGame ? game(name) : logic(name);
+          final type = (isGame ? gameValues : logicValues)?[name];
+          final shown = type != GameValueType.number
+              ? code
+              : (digits == 0 ? '$code.round()' : '$code.toStringAsFixed($digits)');
+          b.write('\${$shown}');
+      }
+    }
+    b.write('"');
+    return b.toString();
   }
 
   String ref(Object? r) {
@@ -158,6 +190,8 @@ String renderSlot(
           return '$b';
         case final String formula:
           return _formula(formula);
+        case final Map m when m.containsKey('parts'):
+          return textWith(m['parts']);
         case final Map m when m.containsKey('text'):
           return emberString('${m['text']}');
         case final Map m when m.containsKey('game') || m.containsKey('logic'):
@@ -205,23 +239,28 @@ String _display(SlotDef slot, Object? value) {
     final Map m when m['kind'] == 'any' => 'anything',
     final Map m when m['kind'] != null => '${m['kind']} ${m['value']}',
     final Map m when m['block'] is Map => '${(m['block'] as Map)['block']}',
-    _ => '$v'.replaceAll('\n', ' '),
+    final Map m when m.containsKey('parts') => textPartsDisplay(textPartsOf(m) ?? const [], max: 200),
+    _ => '$v',
   };
 }
 
-String _label(BlockDef def, BlockUse use) => def.label.replaceAllMapped(RegExp(r'\{(\w+)\}'), (m) {
+/// The row label for a `//` comment: always one line, wherever a slot's
+/// text holds newlines.
+String _label(BlockDef def, BlockUse use) => def.label
+    .replaceAllMapped(RegExp(r'\{(\w+)\}'), (m) {
       final slot = def.slot(m[1]!);
       return slot == null ? m[0]! : _display(slot, use.args[slot.name]);
-    });
+    })
+    .replaceAll(RegExp('[\r\n\u2028\u2029]'), ' ');
 
 typedef _Line = (String text, String? element);
 
-/// [gameValues] are the game value names blocks may use (default: the
-/// project's, from [GameValues]).
-GeneratedScript generateRows(RowsDoc doc, {required String logicName, bool trace = false, BlockCatalog? catalog, Set<String>? gameValues}) {
+/// [gameValues] are the game values blocks may use, with their types
+/// (default: the project's, from [GameValues]).
+GeneratedScript generateRows(RowsDoc doc, {required String logicName, bool trace = false, BlockCatalog? catalog, Iterable<GameValue>? gameValues}) {
   final cat = catalog ?? BlockCatalog.instance;
-  gameValues ??= {for (final v in GameValues.instance.all) v.name};
-  final logicValues = {for (final v in doc.values) v.name};
+  final games = {for (final v in gameValues ?? GameValues.instance.all) v.name: v.type};
+  final logicValues = {for (final v in doc.values) v.name: v.type};
   final problems = <GenerationProblem>[];
   final state = <String>[];
   final groups = <String, List<_Line>>{};
@@ -229,7 +268,7 @@ GeneratedScript generateRows(RowsDoc doc, {required String logicName, bool trace
   String render(BlockDef def, BlockUse use, {required bool hasOther}) => _fill(
       def,
       use,
-      (s, v) => renderSlot(s, v, gameValues: gameValues, logicValues: logicValues, hasOther: hasOther, catalog: cat));
+      (s, v) => renderSlot(s, v, gameValues: games, logicValues: logicValues, hasOther: hasOther, catalog: cat));
 
   for (var index = 0; index < doc.rows.length; index++) {
     final row = doc.rows[index];
@@ -369,8 +408,8 @@ GeneratedScript generateRows(RowsDoc doc, {required String logicName, bool trace
         final was = '_was_${row.id}', now = '_now_${row.id}';
         String value, target;
         try {
-          value = renderSlot(event.slot('value')!, row.event.args['value'], gameValues: gameValues, logicValues: logicValues, catalog: cat);
-          target = renderSlot(event.slot('target')!, row.event.args['target'], gameValues: gameValues, logicValues: logicValues, catalog: cat);
+          value = renderSlot(event.slot('value')!, row.event.args['value'], gameValues: games, logicValues: logicValues, catalog: cat);
+          target = renderSlot(event.slot('target')!, row.event.args['target'], gameValues: games, logicValues: logicValues, catalog: cat);
         } on SlotRenderError catch (e) {
           problems.add(GenerationProblem(row.event.id, e.message));
           continue;

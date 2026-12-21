@@ -10,6 +10,7 @@ import 'package:ember_engine/core/scene.dart';
 import 'package:ember_engine/core/transform2d.dart';
 import 'package:ember_engine/editor/hub/project_manifest.dart';
 import 'package:ember_engine/logic/logic_files.dart';
+import 'package:ember_engine/logic/rows_generator.dart';
 import 'package:ember_engine/logic/rows_model.dart';
 import 'package:ember_engine/scripting/game_values.dart';
 import 'package:ember_engine/scripting/script_library.dart';
@@ -199,5 +200,31 @@ void main() {
     p.scripts.remove(LogicFiles.scriptOf(good));
     LogicFiles.syncAll(p);
     expect(p.scripts[LogicFiles.scriptOf(good)], isNotNull);
+  });
+
+  test('a text with values round-trips through the file', () {
+    GameValues.instance.set([const GameValue(name: 'score', type: GameValueType.number, initial: 0)]);
+    final d = RowsDoc()..values.add(const LogicValue(name: 'best', type: GameValueType.number, initial: 0));
+    d.rows.add(EventRow(id: d.newId('r'), event: BlockUse(id: d.newId('b'), blockId: 'event.start'), actions: [
+      BlockUse(id: d.newId('b'), blockId: 'act.text', args: {
+        'entityName': 'Msg',
+        'text': {
+          'parts': [
+            {'text': 'GAME OVER\n\nScore {x} [y] \$z '},
+            {'game': 'score'},
+            {'text': '    Best '},
+            {'logic': 'best', 'digits': 1},
+          ],
+        },
+      }),
+    ]));
+    final text = d.toJsonText();
+    final back = (RowsDoc.parse(text) as RowsLoaded).doc;
+    expect(back.toJsonText(), text);
+    expect(back.rows.single.actions.single.args['text'], d.rows.single.actions.single.args['text']);
+    final before = generateRows(d, logicName: 'M'), after = generateRows(back, logicName: 'M');
+    expect(after.problems, isEmpty);
+    expect(after.source, before.source);
+    expect(after.source, contains(r'${best.toStringAsFixed(1)}'));
   });
 }

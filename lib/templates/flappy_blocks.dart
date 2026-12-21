@@ -34,6 +34,9 @@ class _Logic {
   Map<String, Object?> logic(String name) => {'logic': name};
   Map<String, Object?> text(String t) => {'text': t};
   Map<String, Object?> formula(String f) => {'formula': f};
+
+  /// A text with values: typed `{'text': …}` parts and [game]/[logic] values.
+  Map<String, Object?> textWith(List<Object> parts) => {'parts': parts};
   Map<String, Object?> block(String blockId, [Map<String, Object?> args = const {}]) => {'block': b(blockId, args).toJson()};
 
   // Common blocks
@@ -65,7 +68,7 @@ RowsDoc _game() {
     l.set(l.game('state'), l.text('playing')),
     l.set(l.logic('spawnTimer'), 0.9),
     l.setText('MessageText', l.text('')),
-    l.setText('ScoreText', l.text('0')),
+    l.setText('ScoreText', l.textWith([l.game('score')])),
   ]);
   l.row(l.frame(), when: [l.stateIs('playing')], then: [
     l.b('act.addPerSecond', {'target': l.logic('spawnTimer'), 'amount': -1}),
@@ -97,7 +100,6 @@ RowsDoc _bird() {
     ..value('alive', true)
     ..value('hoverTime', 0.0)
     ..value('baseY', 0.0)
-    ..value('finalScore', 0)
     ..value('best', 0);
   final myX = l.block('val.selfX'), myY = l.block('val.selfY');
   l.row(l.start(), then: [l.set(l.logic('baseY'), myY)]);
@@ -125,7 +127,7 @@ RowsDoc _bird() {
   l.row(l.b('event.touched', {'who': {'kind': 'name', 'value': 'ScoreGate'}}),
       when: [l.stateIs('playing'), l.compare(l.logic('alive'), '==', true)], comment: 'Through a gap', then: [
     l.b('act.add', {'amount': 1, 'target': l.game('score')}),
-    l.setText('ScoreText', l.game('score')),
+    l.setText('ScoreText', l.textWith([l.game('score')])),
     l.sound('coin', 0.6),
   ]);
   l.row(l.b('event.touched', {'who': {'kind': 'tag', 'value': 'deadly'}}), when: [l.compare(l.logic('alive'), '==', true)], comment: 'Hit a pipe', then: [
@@ -134,11 +136,16 @@ RowsDoc _bird() {
   l.row(l.frame(), when: [l.compare(l.logic('alive'), '==', false), l.stateIs('playing')], comment: 'Game over', then: [
     l.set(l.game('state'), l.text('dead')),
     l.set(l.logic('velocity'), l.formula('max(velocity, 0)')),
-    l.set(l.logic('finalScore'), l.game('score')),
-    l.set(l.logic('best'), l.formula('max(finalScore, loadValue("best", 0))')),
+    l.set(l.logic('best'), l.formula('max(Game.data["score"], loadValue("best", 0))')),
     l.b('act.save', {'value': l.logic('best'), 'key': 'best'}),
     l.sound('hit', 0.9),
-    l.setText('MessageText', l.formula(r'"GAME OVER\n\nScore $finalScore    Best $best\n\nClick or Space to retry"')),
+    l.setText('MessageText', l.textWith([
+      {'text': 'GAME OVER\n\nScore '},
+      l.game('score'),
+      {'text': '    Best '},
+      l.logic('best'),
+      {'text': '\n\nClick or Space to retry'},
+    ])),
     l.b('act.anim', {'clip': 'crashed'}),
   ]);
   l.row(l.frame(), when: [l.stateIsNot('ready')], comment: 'Nose up while rising, dive as it falls', then: [
@@ -192,11 +199,10 @@ Map<String, String> flappyBlocksFiles() {
   final files = <String, String>{
     GameValues.fileName: const JsonEncoder.withIndent('  ').convert([for (final v in _gameValues) v.toJson()]),
   };
-  final names = {for (final v in _gameValues) v.name};
   for (final (name, doc) in [('Game', _game()), ('Bird', _bird()), ('Pipe', _pipe()), ('Scroller', _scroller()), ('Cloud', _cloud())]) {
     final file = '$name${LogicFiles.rowsExtension}';
     files[file] = doc.toJsonText();
-    files[LogicFiles.scriptOf(file)] = generateRows(doc, logicName: name, gameValues: names).source;
+    files[LogicFiles.scriptOf(file)] = generateRows(doc, logicName: name, gameValues: _gameValues).source;
   }
   return files;
 }

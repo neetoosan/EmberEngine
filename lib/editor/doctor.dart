@@ -498,7 +498,7 @@ class ProjectDoctor {
   static Future<List<DiagnosticReportItem>> _logic(DoctorInput input, Future<bool> Function(String path) exists) async {
     final files = input.scripts.keys.where(LogicFiles.isLogicFile).toList()..sort();
     if (files.isEmpty) return const [];
-    final gameValues = {for (final v in GameValues.parse(input.scripts[GameValues.fileName])) v.name};
+    final gameValues = GameValues.parse(input.scripts[GameValues.fileName]);
     final objects = _entities(input);
     final tags = {for (final o in objects) ...o.tags};
     final names = {for (final o in objects) o.name};
