@@ -20,6 +20,7 @@ import '../../subsystems/ui/ui_text.dart';
 import '../../templates/legends_game.dart';
 import '../../templates/legends_scripts.dart';
 import '../../templates/quest_game.dart';
+import '../../templates/platformer_blocks.dart';
 import '../../templates/platformer_starter.dart';
 import '../../templates/quest_scripts.dart';
 import '../../templates/arena_game.dart';
@@ -74,6 +75,7 @@ enum ProjectTemplateType {
   flappy,
   flappyBlocks,
   platformer2d,
+  platformerBlocks,
   fps3d,
   particles,
   blank,
@@ -258,6 +260,11 @@ class ProjectTemplate {
       case ProjectTemplateType.platformer2d:
         _build2DPlatformerTemplate(project);
         break;
+      case ProjectTemplateType.platformerBlocks:
+        project.scenes['MainScene'] = buildPlatformerBlocksScene();
+        project.scripts.addAll(platformerBlocksFiles()); // Logic rows, open in the Logic tab
+        project.assets.addAll(platformerStarterAssets);
+        break;
       case ProjectTemplateType.fps3d:
         _build3DFpsTemplate(project);
         break;
@@ -291,6 +298,7 @@ class ProjectTemplate {
       ProjectTemplateType.legends => TouchLayout(stick: true, buttons: [b('Attack', 'J', 'attack'), b('Talk', 'action:interact', 'interact'), b('Potion', 'Q', '')]),
       ProjectTemplateType.quest => TouchLayout(stick: true, buttons: [b('Jump', 'action:jump', 'jump'), b('Run', 'action:sprint', 'sprint')]),
       ProjectTemplateType.platformer2d => TouchLayout(stick: true, buttons: [b('Jump', 'Space', 'jump')]),
+      ProjectTemplateType.platformerBlocks => TouchLayout(stick: true, buttons: [b('Jump', 'action:jump', 'jump')]),
       ProjectTemplateType.fps3d => TouchLayout.classic(),
       ProjectTemplateType.pulse ||
       ProjectTemplateType.isles ||
@@ -567,6 +575,23 @@ class TemplateCatalog {
         'Animated hero sprite sheet (idle, run, jump)',
         'Tilemap level you can repaint, one-way planks',
         'Coins, a coin counter and a pit that restarts the level',
+      ],
+    ),
+    ProjectTemplate(
+      type: ProjectTemplateType.platformerBlocks,
+      title: 'Platformer Blocks',
+      subtitle: 'The Starter Level Made Only With Logic Rows',
+      description:
+          "The 2D Platformer Adventure level built entirely with Logic rows, no code: run and jump, collect all 12 coins, mind the pit. Open the hero's Logic tab to see how it moves.",
+      icon: Icons.account_tree_outlined,
+      accentColor: Color(0xFF22C55E),
+      defaultPipeline: RenderPipelineMode.twoD,
+      tags: ['2D', 'No code', 'Beginner', 'Platformer'],
+      features: [
+        '"Run and jump" block drives the Platformer Controller',
+        'Animations, jump sound and the pit restart as rows',
+        'A coin counter made with text with values',
+        'On phones: joystick and Jump button',
       ],
     ),
     ProjectTemplate(

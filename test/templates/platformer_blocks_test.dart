@@ -1,0 +1,171 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:vector_math/vector_math_64.dart';
+import 'package:ember_engine/core/engine_loop.dart';
+import 'package:ember_engine/core/entity.dart';
+import 'package:ember_engine/core/event_bus.dart';
+import 'package:ember_engine/core/game_script.dart';
+import 'package:ember_engine/core/input.dart';
+import 'package:ember_engine/core/scene.dart';
+import 'package:ember_engine/core/transform2d.dart';
+import 'package:ember_engine/editor/doctor.dart';
+import 'package:ember_engine/editor/hub/template_manifest.dart';
+import 'package:ember_engine/editor/project_session.dart';
+import 'package:ember_engine/logic/logic_files.dart';
+import 'package:ember_engine/logic/rows_generator.dart';
+import 'package:ember_engine/logic/rows_model.dart';
+import 'package:ember_engine/scripting/game_values.dart';
+import 'package:ember_engine/scripting/script_library.dart';
+import 'package:ember_engine/subsystems/physics/character_controller2d.dart';
+import 'package:ember_engine/subsystems/ui/ui_text.dart';
+import 'package:ember_engine/templates/platformer_blocks.dart';
+import 'package:ember_engine/templates/platformer_starter.dart';
+import 'package:ember_engine/templates/quest_game.dart' show Quest;
+
+EmberEngine get engine => EmberEngine.instance;
+
+EmberEntity get hero => engine.activeScene.findByName('Hero')!;
+Vector2 get heroAt => hero.getComponent<Transform2DComponent>()!.position.clone();
+String text(String entity) => engine.activeScene.findByName(entity)!.getComponent<UITextComponent>()!.text;
+
+void play(Map<String, String> scripts, EmberScene scene) {
+  engine.stop();
+  Input.reset();
+  EmberScripts.instance.loadAll(scripts);
+  engine.loadScene(scene);
+  engine.step();
+}
+
+void frames(int n) {
+  for (var i = 0; i < n; i++) {
+    engine.step();
+  }
+}
+
+/// 1 s holding Right, then Space held while it rises: where it ends up and how high it got.
+(double x, double peakY) runAndJump() {
+  frames(10); // settle on the ground
+  Input.onKeyDown(LogicalKeyboardKey.arrowRight);
+  frames(60);
+  Input.onKeyUp(LogicalKeyboardKey.arrowRight);
+  Input.onKeyDown(LogicalKeyboardKey.space);
+  var peak = heroAt.y;
+  for (var i = 0; i < 40; i++) {
+    engine.step();
+    if (heroAt.y < peak) peak = heroAt.y;
+  }
+  Input.onKeyUp(LogicalKeyboardKey.space);
+  return (heroAt.x, peak);
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUp(() {
+    registerAllSubsystems();
+    engine.stop();
+    engine.preserveSceneOnModeSwitch = false;
+    engine.setMode(EngineMode.twoD);
+    final files = platformerBlocksFiles();
+    GameValues.instance.load(files[GameValues.fileName]);
+    play(files, buildPlatformerBlocksScene());
+  });
+
+  tearDown(() {
+    expect(EmberScripts.instance.problems.map((p) => '$p'), isEmpty, reason: 'scripts ran without errors');
+    Input.reset();
+    engine.stop();
+  });
+
+  group('22. the template', () {
+    test('built only with rows: no problems, no custom code, scripts current and compiling', () {
+      final files = platformerBlocksFiles();
+      final logics = files.keys.where(LogicFiles.isLogicFile).toList();
+      expect(logics, unorderedEquals(['Hero.rows', 'Coin.rows', 'HUD.rows']));
+      final values = GameValues.parse(files[GameValues.fileName]);
+      expect(values.map((v) => (v.name, v.type, v.initial, v.lifetime)), [('coins', GameValueType.number, 0, GameValueLifetime.resetOnRestart)]);
+      for (final f in logics) {
+        final doc = (RowsDoc.parse(files[f]!) as RowsLoaded).doc;
+        expect(doc.rows.expand((r) => r.blocks).where((b) => b.blockId == 'act.code'), isEmpty, reason: f);
+        final clean = generateRows(doc, logicName: LogicFiles.displayName(f), gameValues: values);
+        expect(clean.problems, isEmpty, reason: '$f: ${clean.problems}');
+        expect(files[LogicFiles.scriptOf(f)], clean.source, reason: '$f script is current');
+        expect(EmberScripts.check(LogicFiles.scriptOf(f), clean.source), isNull, reason: f);
+      }
+      expect(files.keys.where((k) => k.endsWith('.ember') && !LogicFiles.isLogicScript(k)), isEmpty, reason: 'no hand-written scripts');
+      expect(files['HUD.rows.ember'], contains(r'"Coins ${formatNumber(Game.data["coins"], 0)} / ${formatNumber(total, 0)}"'));
+      expect(files['Hero.rows.ember'], contains('self.controller.move(_ctlRun, _ctlJumpHeld, _ctlJumpPressed);'));
+      expect(files['Hero.rows.ember'], contains('Input.action("up")'), reason: 'Space, W or Up jump');
+    });
+
+    test('every object runs a .rows.ember logic; the project passes the Doctor', () async {
+      final t = TemplateCatalog.getByType(ProjectTemplateType.platformerBlocks);
+      expect(t.title, 'Platformer Blocks');
+      final project = t.createProject(name: 'Blocks');
+      expect(project.scripts.keys, containsAll(platformerBlocksFiles().keys));
+      final users = <String>[];
+      for (final e in project.activeScene.allEntities) {
+        for (final c in e.components.whereType<ScriptComponent>()) {
+          expect(LogicFiles.isLogicScript(c.scriptName), isTrue, reason: '${e.name} uses ${c.scriptName}');
+          expect(project.scripts.keys, contains(c.scriptName));
+          users.add(c.scriptName);
+        }
+      }
+      expect(users.toSet(), {'Hero.rows.ember', 'Coin.rows.ember', 'HUD.rows.ember'});
+      expect(project.activeScene.findByName('Hero')!.getComponent<ScriptComponent>()!.vars['fallLimit'], anyOf(isNull, 600));
+      final doctor = await ProjectDoctor.run(
+        DoctorInput.fromContent(ProjectSession.contentOf(project)),
+        checkExports: false,
+        assetExists: (path) async => true,
+      );
+      final logic = doctor.where((i) => i.category == 'Logic').toList();
+      expect(logic.map((i) => i.title), contains('Logic controls'));
+      for (final i in logic) {
+        expect(i.status, HealthStatus.passed, reason: '${i.title}: ${i.details}');
+      }
+    });
+
+    test('phones get a joystick and a Jump button that presses the jump action', () {
+      final t = ProjectTemplate.touchLayoutFor(ProjectTemplateType.platformerBlocks);
+      expect(t.stick, isTrue);
+      expect(t.buttons.map((b) => (b.label, b.key, b.icon)), [('Jump', 'action:jump', 'jump')]);
+      expect(TemplateCatalog.getByType(ProjectTemplateType.platformerBlocks).createProject(name: 'B').game.touchLayout.buttons.single.key, 'action:jump');
+    });
+  });
+
+  group('23. plays like the starter', () {
+    test('1 s Right then a jump: same distance and height', () {
+      final (bx, bPeak) = runAndJump();
+      GameValues.instance.set([]);
+      play(platformerStarterScripts, buildPlatformerStarter());
+      final (sx, sPeak) = runAndJump();
+      expect(bx, greaterThan(150), reason: 'it ran');
+      expect(bPeak, lessThan(9 * Quest.tile + Quest.tile - 60), reason: 'it jumped');
+      expect(bx, closeTo(sx, 2));
+      expect(bPeak, closeTo(sPeak, 2));
+    });
+
+    test('the pit restarts the level', () {
+      final before = engine.activeScene;
+      hero.getComponent<Transform2DComponent>()!.position = Vector2(20 * Quest.tile + Quest.tile / 2, 6 * Quest.tile);
+      hero.getComponent<CharacterController2DComponent>()!.velocity.setZero();
+      frames(120);
+      expect(identical(engine.activeScene, before), isFalse, reason: 'the level restarted');
+      expect(heroAt.x, lessThan(5 * Quest.tile), reason: 'back at the start');
+    });
+
+    test('collecting every coin shows the message', () {
+      frames(5);
+      final coins = engine.activeScene.allEntities.where((e) => e.tags.contains('coin')).toList();
+      expect(coins, hasLength(12));
+      expect(text('HUD'), 'Coins 0 / 12');
+      for (final c in coins) {
+        c.getComponent<Transform2DComponent>()!.position = heroAt - Vector2(0, 6);
+        frames(3);
+      }
+      expect(EmberScripts.instance.gameData['coins'], 12);
+      expect(text('HUD'), 'Coins 12 / 12');
+      expect(text('Message'), 'You found every coin!');
+    });
+  });
+}
