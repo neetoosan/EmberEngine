@@ -227,6 +227,47 @@ void main() {
       expect(fieldText(tester), 'Best [[[best]');
     });
 
+    testWidgets('a chip holding damaged parts builds and says so', (tester) async {
+      await pumpChip(
+          tester,
+          setText({
+            'parts': [
+              {'game': 5, 'logic': 'best'},
+            ],
+          }),
+          (_) {});
+      expect(tester.takeException(), isNull);
+      expect(find.text('damaged text'), findsOneWidget);
+    });
+
+    testWidgets('any expression slot holding a text with values opens the Text editor', (tester) async {
+      final set = BlockUse(id: 'b6', blockId: 'act.set', args: {
+        'target': {'logic': 'best'},
+        'value': {
+          'parts': [
+            {'text': 'Best '},
+            {'logic': 'best'},
+          ],
+        },
+      });
+      await pumpChip(tester, set, (_) {});
+      await tester.tap(find.text('"Best [best]"'));
+      await tester.pumpAndSettle();
+      expect(fieldText(tester), 'Best [best]');
+    });
+
+    testWidgets('saving without changing the text keeps the value as it was', (tester) async {
+      var calls = 0;
+      await pumpChip(tester, setText({'game': 'score'}), (_) => calls++);
+      await tester.tap(find.text('score'));
+      await tester.pumpAndSettle();
+      expect(fieldText(tester), '[score]');
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(field, findsNothing);
+      expect(calls, 0);
+    });
+
     testWidgets('the formula dialog has a "Text with values" button that opens the Text editor', (tester) async {
       BlockUse? changed;
       final set = BlockUse(id: 'b6', blockId: 'act.set', args: {'target': {'logic': 'best'}, 'value': 0});

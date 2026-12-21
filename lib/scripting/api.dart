@@ -1620,6 +1620,12 @@ void registerScriptApi() {
   });
   g['floor'] = _fn('floor', (a) => arg<num>(a, 0, 'x').floor());
   g['round'] = _fn('round', (a) => arg<num>(a, 0, 'x').round());
+  g['formatNumber'] = _fn('formatNumber', (a) {
+    final v = a.isEmpty ? null : a[0];
+    final digits = optArg<num>(a, 1, 'digits', 0).toInt().clamp(0, 20);
+    if (v is num && v.isFinite) return digits == 0 ? '${v.round()}' : v.toStringAsFixed(digits);
+    return Interpreter.stringify(v);
+  });
   g['sign'] = _fn('sign', (a) => arg<num>(a, 0, 'x').sign);
   g['degrees'] = _fn('degrees', (a) => _num(a, 0, 'radians') * 180 / math.pi);
   g['radians'] = _fn('radians', (a) => _num(a, 0, 'degrees') * math.pi / 180);
@@ -1916,6 +1922,7 @@ void _registerDocs() {
     ('snap(point, cell)', 'The centre of the grid cell a point is in, e.g. snap(Input.mouse, 40): build grids.'),
     ('floor(x)', 'Round down.'),
     ('round(x)', 'Round to the nearest whole number.'),
+    ('formatNumber(value, digits)', 'A number as text, rounded (digits 0) or with that many decimals; anything that is not a finite number shows as it is.'),
     ('sign(x)', '-1, 0 or 1.'),
     ('degrees(radians)', 'Radians to degrees.'),
     ('radians(degrees)', 'Degrees to radians.'),

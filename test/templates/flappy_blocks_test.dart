@@ -222,7 +222,7 @@ void main() {
     }
     expect(formulas, isNotEmpty);
     expect(formulas.where((f) => f.contains(r'$')), isEmpty);
-    expect(files['Bird.rows.ember'], contains(r'${Game.data["score"].round()}'));
+    expect(files['Bird.rows.ember'], contains(r'${formatNumber(Game.data["score"], 0)}'));
   });
 
   test('game over shows the score and the saved best', () {

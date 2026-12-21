@@ -80,6 +80,19 @@ void main() {
       });
     });
 
+    test('a part needs exactly one of game/logic, and its name must be text', () {
+      expect(textPartOf({'game': 5, 'logic': 'best'}), isNull);
+      expect(textPartOf({'game': 'score', 'logic': 7}), isNull);
+      expect(textPartOf({'game': 'a', 'logic': 'b'}), isNull);
+      expect(textPartOf({'game': 5}), isNull);
+      expect(textPartOf({'logic': 'best', 'digits': 1}), const ValuePiece('best', isGame: false, digits: 1));
+      expect(textPartsOf({
+        'parts': [
+          {'game': 5, 'logic': 'best'},
+        ],
+      }), isNull);
+    });
+
     test('reading stored parts back', () {
       expect(textPartsOf({'text': 'hi'}), [const TextPiece('hi')]);
       expect(textPartsOf({'game': 'score'}), [const ValuePiece('score', isGame: true)]);
@@ -101,6 +114,12 @@ void main() {
       expect(textPartsDisplay([const TextPiece('GAME OVER\n\nScore '), const ValuePiece('score', isGame: true)]), '"GAME OVER⏎⏎Score [score]"');
       final long = textPartsDisplay([const TextPiece('GAME OVER\n\nScore '), const ValuePiece('score', isGame: true), const TextPiece('    Best and a lot more')]);
       expect(long, '"GAME OVER⏎⏎Score [score]    Best and a l…"');
+    });
+
+    test('a number that is not finite previews as it is', () {
+      expect(formatTextValue(double.infinity, GameValueType.number, 0), 'Infinity');
+      expect(formatTextValue(double.nan, GameValueType.number, 1), 'NaN');
+      expect(formatTextValue('abc', GameValueType.number, 0), 'abc');
     });
 
     test('preview uses starting values: numbers rounded or with digits, text as is', () {

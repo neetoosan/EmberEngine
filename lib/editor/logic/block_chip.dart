@@ -211,7 +211,8 @@ class BlockChip extends StatelessWidget {
         if (v != null) _set(slot, v);
       case SlotType.expression:
         final asText = _asText(current);
-        if (slot.textFirst && asText != null) {
+        // Text-first slots, and any slot already holding a text with values.
+        if (asText != null && (slot.textFirst || (current is Map && current.containsKey('parts')))) {
           final v = await _textValues(context, asText);
           if (v != null) _set(slot, v);
           return;

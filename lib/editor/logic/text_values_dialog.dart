@@ -26,7 +26,8 @@ class TextValuesDialog extends StatefulWidget {
 class _TextValuesDialogState extends State<TextValuesDialog> {
   late final Set<String> _logicNames = {for (final v in widget.logic) v.name};
   late final Set<String> _gameNames = {for (final v in widget.game) v.name};
-  late final TextEditingController _c = TextEditingController(text: partsToField(widget.initial, logicNames: _logicNames));
+  late final String _initialField = partsToField(widget.initial, logicNames: _logicNames);
+  late final TextEditingController _c = TextEditingController(text: _initialField);
   late List<TextPart> _parts = widget.initial;
   String? _error;
 
@@ -47,6 +48,11 @@ class _TextValuesDialogState extends State<TextValuesDialog> {
   }
 
   void _save() {
+    // Unchanged: keep the value as it was (a single value or a number stays one).
+    if (_c.text == _initialField) {
+      Navigator.of(context).pop();
+      return;
+    }
     final r = _parse();
     if (r.error != null) {
       setState(() => _error = r.error);

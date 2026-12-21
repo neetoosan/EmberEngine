@@ -8,6 +8,7 @@ import 'package:ember_engine/core/event_bus.dart';
 import 'package:ember_engine/core/game_script.dart';
 import 'package:ember_engine/core/scene.dart';
 import 'package:ember_engine/core/transform2d.dart';
+import 'package:ember_engine/logic/block_catalog.dart';
 import 'package:ember_engine/logic/rows_generator.dart';
 import 'package:ember_engine/logic/rows_model.dart';
 import 'package:ember_engine/scripting/game_values.dart';
@@ -317,7 +318,7 @@ void main() {
           ]),
           values: [best]);
       final src = generateRows(d, logicName: 'T').source;
-      expect(src.split('\n'), contains(r'  setText("Msg", "GAME OVER\n\nScore ${Game.data["score"].round()}    Best ${best.round()}\n\nClick or Space to retry");'));
+      expect(src.split('\n'), contains(r'  setText("Msg", "GAME OVER\n\nScore ${formatNumber(Game.data["score"], 0)}    Best ${formatNumber(best, 0)}\n\nClick or Space to retry");'));
       expect(EmberScripts.check('t.ember', src), isNull);
     });
 
@@ -331,7 +332,7 @@ void main() {
       final one = textDoc(parts([
         {'game': 'score', 'digits': 1},
       ]));
-      expect(generateRows(one, logicName: 'T').source, contains(r'${Game.data["score"].toStringAsFixed(1)}'));
+      expect(generateRows(one, logicName: 'T').source, contains(r'${formatNumber(Game.data["score"], 1)}'));
       expect(shown(one, data: {'score': 12.64}), '12.6');
       final two = textDoc(parts([
         {'game': 'score', 'digits': 2},
@@ -347,6 +348,7 @@ void main() {
       final src = generateRows(d, logicName: 'T').source;
       expect(src, contains(r'"State: ${Game.data["state"]}"'));
       expect(src, isNot(contains('.round()')));
+      expect(src, isNot(contains('formatNumber')));
       expect(shown(d, data: {'state': 'dead'}), 'State: dead');
     });
 
@@ -390,11 +392,56 @@ void main() {
         parts(['plain']), // a part that is not an object
         parts([{'game': 'score', 'digits': 3}]), // digits out of range
         parts([{'game': 'score', 'digits': 'two'}]),
+        parts([{'game': 5, 'logic': 'best'}]), // the name is not text
+        parts([{'game': 'score', 'logic': 7}]), // both keys
+        parts([{'game': 'a', 'logic': 'b'}]),
+        parts([{'logic': 5}]),
       ]) {
         final g = generateRows(textDoc(bad), logicName: 'T');
         expect(g.problems.map((p) => p.elementId), ['b3'], reason: '$bad');
         expect(g.source, isNot(contains('setText')), reason: '$bad');
       }
+    });
+
+    test('a number that is not finite, or a number value holding text, still shows', () {
+      final d = RowsDoc()..values.add(best);
+      d.rows.add(EventRow(id: d.newId('r'), event: use(d, 'event.start'), actions: [
+        use(d, 'act.set', {'target': {'logic': 'best'}, 'value': {'formula': '1e308 * 10'}}),
+        use(d, 'act.text', {'entityName': 'Msg', 'text': parts([{'logic': 'best'}])}),
+      ]));
+      expect(shown(d), 'Infinity');
+      expect(shown(textDoc(parts([{'game': 'score', 'digits': 1}])), data: {'score': 'abc'}), 'abc');
+    });
+
+    test('formatNumber: finite numbers rounded or fixed, anything else as it is', () {
+      runScript('F.ember', 'var a = formatNumber(12.6, 0);\nvar b = formatNumber(12.64, 1);\nvar c = formatNumber(3, 2);\n'
+          'var d = formatNumber(1e308 * 10, 0);\nvar e = formatNumber("abc", 1);\nvar f = formatNumber(5.0, 0);\nvar g = formatNumber(true, 0);');
+      final e = box('F', Vector2.zero(), script: 'F.ember');
+      engine.loadScene(EmberScene()..addEntity(e));
+      engine.step();
+      expect(scripts.problems, isEmpty);
+      final s = scriptOf(e);
+      expect([for (final k in ['a', 'b', 'c', 'd', 'e', 'f', 'g']) s.field(k)], ['13', '12.6', '3.00', 'Infinity', 'abc', '5', 'true']);
+    });
+
+    test('a logic name that is not a word is refused, never written into the code', () {
+      final slot = BlockCatalog.instance.byId('act.text')!.slot('text')!;
+      expect(
+          () => renderSlot(slot, {
+                'parts': [
+                  {'logic': 'x}"); restart(); ("'},
+                ],
+              }),
+          throwsA(isA<SlotRenderError>()));
+      expect(() => renderSlot(slot, {'logic': 'x; restart()'}), throwsA(isA<SlotRenderError>()));
+    });
+
+    test('damaged parts in an event slot (shown in the row comment) do not crash', () {
+      final d = RowsDoc();
+      d.rows.add(EventRow(id: d.newId('r'), event: use(d, 'event.button', {
+        'name': parts([{'game': 5, 'logic': 'best'}]),
+      }), actions: [use(d, 'act.restart')]));
+      expect(() => generateRows(d, logicName: 'T'), returnsNormally);
     });
 
     test('parts without values generate the same code as plain text', () {

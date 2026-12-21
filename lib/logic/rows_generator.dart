@@ -100,6 +100,8 @@ String renderSlot(
   }
 
   String logic(String name) {
+    // Written into the code as is, so only ever a plain word.
+    if (!RegExp(r'^[A-Za-z_]\w*$').hasMatch(name)) throw SlotRenderError('"$name" is not a value name.');
     if (logicValues != null && !logicValues.containsKey(name)) throw SlotRenderError('This logic has no value called "$name".');
     return name;
   }
@@ -119,9 +121,9 @@ String renderSlot(
         case ValuePiece(:final name, :final isGame, :final digits):
           final code = isGame ? game(name) : logic(name);
           final type = (isGame ? gameValues : logicValues)?[name];
-          final shown = type != GameValueType.number
-              ? code
-              : (digits == 0 ? '$code.round()' : '$code.toStringAsFixed($digits)');
+          // formatNumber shows a finite number rounded (or with digits) and
+          // anything else (Infinity, a number value holding text) as it is.
+          final shown = type == GameValueType.number ? 'formatNumber($code, $digits)' : code;
           b.write('\${$shown}');
       }
     }

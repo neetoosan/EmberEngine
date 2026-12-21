@@ -59,12 +59,14 @@ TextPart? textPartOf(Object? json) {
   if (json is! Map) return null;
   final keys = json.keys.toSet();
   if (keys.length == 1 && json['text'] is String) return TextPiece(json['text'] as String);
-  final game = json['game'], logic = json['logic'];
-  if ((game is String) == (logic is String)) return null; // exactly one of them
+  final isGame = keys.contains('game');
+  if (isGame == keys.contains('logic')) return null; // exactly one of them
   if (!keys.every((k) => k == 'game' || k == 'logic' || k == 'digits')) return null;
+  final name = json[isGame ? 'game' : 'logic'];
+  if (name is! String) return null;
   final d = json['digits'] ?? 0;
   if (d is! num || d != d.roundToDouble() || !textDigits.contains(d.toInt())) return null;
-  return ValuePiece((game ?? logic) as String, isGame: game is String, digits: d.toInt());
+  return ValuePiece(name, isGame: isGame, digits: d.toInt());
 }
 
 /// The parts of a slot value that is text: `{'parts': …}` or plain
@@ -206,7 +208,7 @@ String textPartsDisplay(List<TextPart> parts, {int max = 40}) {
 /// How a value prints in a running game: numbers rounded (or with
 /// [digits] decimals), texts and flags as they are.
 String formatTextValue(Object? value, GameValueType? type, int digits) {
-  if (type == GameValueType.number && value is num) {
+  if (type == GameValueType.number && value is num && value.isFinite) {
     return digits == 0 ? '${value.round()}' : value.toStringAsFixed(digits);
   }
   return '${value ?? ''}';

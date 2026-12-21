@@ -225,6 +225,6 @@ void main() {
     final before = generateRows(d, logicName: 'M'), after = generateRows(back, logicName: 'M');
     expect(after.problems, isEmpty);
     expect(after.source, before.source);
-    expect(after.source, contains(r'${best.toStringAsFixed(1)}'));
+    expect(after.source, contains(r'${formatNumber(best, 1)}'));
   });
 }
