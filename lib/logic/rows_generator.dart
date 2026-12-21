@@ -349,8 +349,31 @@ GeneratedScript generateRows(RowsDoc doc, {required String logicName, bool trace
     }
   }
 
+  /// A compare (`==` / `!=`) or Set block on a State value with typed text:
+  /// the text must be one of its states (a typo would never match).
+  void checkStateTexts(BlockDef def, BlockUse use) {
+    final List<(Object?, Object?)> pairs;
+    if (def.id == 'cond.compare' && (use.args['op'] == '==' || use.args['op'] == '!=')) {
+      pairs = [(use.args['a'], use.args['b']), (use.args['b'], use.args['a'])];
+    } else if (def.id == 'act.set') {
+      pairs = [(use.args['target'], use.args['value'])];
+    } else {
+      return;
+    }
+    for (final (ref, other) in pairs) {
+      if (ref is! Map || other is! Map || other.length != 1 || other['text'] is! String) continue;
+      final name = ref['game'] ?? ref['logic'];
+      final states = stateLists[ref['game'] != null ? 'game:$name' : 'logic:$name'];
+      final text = other['text'] as String;
+      if (states != null && !states.contains(text)) {
+        throw SlotRenderError('"$text" is not one of $name\'s states (${states.join(', ')}).');
+      }
+    }
+  }
+
   String render(BlockDef def, BlockUse use, {required bool hasOther}) {
     checkStates(def, use);
+    checkStateTexts(def, use);
     return _fill(def, use, (s, v) => renderSlot(s, v, gameValues: games, logicValues: logicValues, hasOther: hasOther, catalog: cat));
   }
 

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/game_script.dart';
 import '../../editor/hub/project_manifest.dart';
 import '../../logic/game_states.dart';
 import '../../logic/logic_files.dart';
@@ -90,16 +91,13 @@ class GameValuesDialog {
     GameValues.instance.set(edit.values);
     p.scripts[GameValues.fileName] = GameValues.instance.toJsonText();
     // Regenerate every logic so blocks see the new values. A logic whose
-    // blocks changed gets one undo step.
+    // blocks changed starts its undo history again: undoing only its part of
+    // a rename would take it out of step with game.values (rename back to
+    // reverse a rename).
     for (final e in docs.entries) {
-      final before = p.scripts[e.key]!;
       final changed = edit.states.applyTo(e.value, 'game');
       LogicFiles.save(p, e.key, e.value);
-      if (changed) {
-        final key = LogicHistory.keyOf(p.id, e.key);
-        LogicHistory.instance.record(key, before);
-        LogicHistory.instance.record(key, p.scripts[e.key]!);
-      }
+      if (changed) LogicHistory.instance.clear(LogicHistory.keyOf(p.id, e.key));
     }
   }
 }
@@ -110,8 +108,10 @@ class LogicValuesDialog {
   LogicValuesDialog._();
 
   /// Shows the table for [doc] (the logic [logicName]); returns a changed
-  /// copy of [doc], or null if cancelled.
-  static Future<RowsDoc?> show(BuildContext context, RowsDoc doc, {String logicName = 'this logic'}) async {
+  /// copy of [doc], or null if cancelled. [objects] are the Script
+  /// Components running the logic (every scene): their own values follow
+  /// renamed states, and a state one of them uses can't be removed.
+  static Future<RowsDoc?> show(BuildContext context, RowsDoc doc, {String logicName = 'this logic', List<ScriptComponent> objects = const []}) async {
     final edit = await ValuesDialog.show(
       context,
       title: 'Logic values',
@@ -119,9 +119,19 @@ class LogicValuesDialog {
       values: [for (final v in doc.values) GameValue(name: v.name, type: v.type, initial: v.initial, states: v.states)],
       keyPrefix: 'logic-value',
       showLifetime: false,
-      uses: StateUses('logic', {logicName: doc}),
+      uses: StateUses('logic', {logicName: doc}, objects: [for (final c in objects) (name: c.entity?.name ?? 'an object', vars: c.vars)]),
     );
     if (edit == null) return null;
+    for (final c in objects) {
+      edit.states.applyToVars(c.vars, (name, state) {
+        final s = c.scriptInstance;
+        if (s is ConfigurableScript) {
+          (s as ConfigurableScript).setField(name, state); // the running copy too
+        } else {
+          c.vars[name] = state;
+        }
+      });
+    }
     final after = doc.copy()
       ..values.clear()
       ..values.addAll([for (final v in edit.values) LogicValue(name: v.name, type: v.type, initial: v.initial, states: v.states)]);
@@ -203,12 +213,15 @@ class _ValuesDialogState extends State<ValuesDialog> {
       // From text: the chips start as the starting value plus every text the
       // value is compared with or set to.
       if (r.states.isEmpty && r.kind == _Kind.text) {
-        final from = [
+        final from = <String>[
           r.initial.text.trim(),
           if (r.origin != null && r.originKind == _Kind.text) ...?widget.uses?.texts(r.origin!),
         ];
         for (final s in from) {
-          if (s.isNotEmpty && stateNameError(s) == null && !r.states.any((c) => c.name == s)) r.states.add(_StateChip(s, null));
+          // A chip remembers the text it came from: renaming it converts
+          // the blocks using that text to the new name.
+          final t = s.trim();
+          if (t.isNotEmpty && stateNameError(t) == null && !r.states.any((c) => c.name == t)) r.states.add(_StateChip(t, t));
         }
       }
       final typed = r.initial.text.trim();
@@ -257,18 +270,29 @@ class _ValuesDialogState extends State<ValuesDialog> {
     if (origin != null && uses != null && r.originKind == _Kind.state) {
       final kept = {for (final c in r.states) c.origin};
       for (final old in r.originStates.where((s) => !kept.contains(s))) {
-        final u = uses.uses(origin, old);
-        if (u.count > 0) return "'$old' is used by ${u.count} block${u.count == 1 ? '' : 's'} in ${u.logics.join(', ')}. Change them first.";
+        final inUse = uses.inUse(origin, old);
+        if (inUse != null) return inUse;
       }
     }
     return null;
+  }
+
+  /// For a Text value becoming a State: each text its blocks use → the state
+  /// it becomes (the chip made from it, even renamed, else a chip of that name).
+  Map<String, String> _convertNames(_Draft r, String origin) {
+    final names = <String, String>{};
+    for (final t in widget.uses?.texts(origin) ?? const <String>[]) {
+      final chip = r.states.where((c) => c.origin == t.trim()).firstOrNull ?? r.states.where((c) => c.name.trim() == t.trim()).firstOrNull;
+      if (chip != null) names[t] = chip.name.trim();
+    }
+    return names;
   }
 
   Future<void> _save() async {
     final names = <String>{};
     final values = <GameValue>[];
     final renames = <String, Map<String, String>>{};
-    final toState = <_Draft, List<String>>{};
+    final toState = <_Draft, Map<String, String>>{};
     for (final r in _rows) {
       final name = r.name.text.trim();
       if (!RegExp(r'^[A-Za-z_]\w*$').hasMatch(name)) {
@@ -297,7 +321,7 @@ class _ValuesDialogState extends State<ValuesDialog> {
               if (c.origin != null && c.origin != c.name.trim()) c.origin!: c.name.trim(),
           };
           if (moved.isNotEmpty) renames[origin] = moved;
-          if (r.originKind == _Kind.text) toState[r] = [for (final c in r.states) c.name.trim()];
+          if (r.originKind == _Kind.text) toState[r] = _convertNames(r, origin);
         }
       }
       final type = switch (r.kind) {
@@ -316,7 +340,7 @@ class _ValuesDialogState extends State<ValuesDialog> {
 
     // Text values that became States: offer to turn their compares and Set
     // blocks into state blocks.
-    final convert = <String, List<String>>{};
+    final convert = <String, Map<String, String>>{};
     final uses = widget.uses;
     if (uses != null) {
       for (final e in toState.entries) {

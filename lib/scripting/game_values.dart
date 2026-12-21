@@ -62,15 +62,21 @@ class GameValue {
     return GameValue(name: name, type: type, initial: initial, lifetime: lifetime, states: states);
   }
 
+  /// The longest a state name can be.
+  static const int maxStateLength = 24;
+
   /// A stored list of states: trimmed, without empty names or repeats. Null
-  /// (plain text) when nothing is left.
+  /// (plain text) when nothing is left. Entries a hand-edited file may hold
+  /// that the Values dialog would refuse (not a text, a line break, longer
+  /// than [maxStateLength]) are dropped.
   static List<String>? parseStates(Object? raw) {
     if (raw is! List) return null;
     final out = <String>[];
     for (final s in raw) {
-      if (s == null) continue;
-      final t = '$s'.trim();
-      if (t.isNotEmpty && !out.contains(t)) out.add(t);
+      if (s is! String) continue;
+      final t = s.trim();
+      if (t.isEmpty || t.length > maxStateLength || t.contains(RegExp('[\r\n\u0085\u2028\u2029]'))) continue;
+      if (!out.contains(t)) out.add(t);
     }
     return out.isEmpty ? null : List.unmodifiable(out);
   }

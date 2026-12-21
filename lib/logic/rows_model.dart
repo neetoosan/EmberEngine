@@ -25,6 +25,7 @@ class BlockUse {
     if (json is! Map) throw const FormatException('block should be an object');
     final id = json['id'], block = json['block'], args = json['args'];
     if (id is! String || block is! String) throw const FormatException('block needs an id and a block name');
+    if (!_plainId.hasMatch(id)) throw FormatException('"$id" is not a block id');
     return BlockUse(id: id, blockId: block, args: args is Map ? _copy(args.cast<String, Object?>()) : {});
   }
 }
@@ -79,6 +80,7 @@ class EventRow {
     if (json is! Map) throw const FormatException('row should be an object');
     final id = json['id'];
     if (id is! String) throw const FormatException('row needs an id');
+    if (!_plainId.hasMatch(id)) throw FormatException('"$id" is not a row id');
     List<BlockUse> list(Object? v) => v is List ? [for (final b in v) BlockUse.fromJson(b)] : [];
     return EventRow(
       id: id,
@@ -195,5 +197,9 @@ class RowsDoc {
 /// Brings an older `.rows` file up to [RowsDoc.currentVersion]. Version 1 is
 /// the first format, so there is nothing to change yet.
 Map<String, Object?> migrateRows(Map<String, Object?> json) => json;
+
+/// Row and block ids become parts of names in generated code (`_was_r7`),
+/// so a file may only hold plain words.
+final RegExp _plainId = RegExp(r'^\w+$');
 
 Map<String, Object?> _copy(Map<String, Object?> m) => (jsonDecode(jsonEncode(m)) as Map).cast<String, Object?>();

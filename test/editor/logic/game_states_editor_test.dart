@@ -4,12 +4,14 @@ import 'package:vector_math/vector_math_64.dart';
 import 'package:ember_engine/core/engine_loop.dart';
 import 'package:ember_engine/core/entity.dart';
 import 'package:ember_engine/core/event_bus.dart';
+import 'package:ember_engine/core/game_script.dart';
 import 'package:ember_engine/core/scene.dart';
 import 'package:ember_engine/core/transform2d.dart';
 import 'package:ember_engine/editor/hub/project_manifest.dart';
 import 'package:ember_engine/editor/logic/block_chip.dart';
 import 'package:ember_engine/editor/logic/block_tray.dart';
 import 'package:ember_engine/editor/logic/game_values_dialog.dart';
+import 'package:ember_engine/editor/logic/logic_panel.dart';
 import 'package:ember_engine/editor/logic/rows_editor.dart';
 import 'package:ember_engine/editor/panels/inspector_panel.dart';
 import 'package:ember_engine/editor/project_session.dart';
@@ -17,6 +19,7 @@ import 'package:ember_engine/logic/block_catalog.dart';
 import 'package:ember_engine/logic/game_states.dart';
 import 'package:ember_engine/logic/logic_files.dart';
 import 'package:ember_engine/logic/logic_history.dart';
+import 'package:ember_engine/logic/rows_generator.dart';
 import 'package:ember_engine/logic/rows_model.dart';
 import 'package:ember_engine/scripting/game_values.dart';
 import 'package:ember_engine/scripting/script_library.dart';
@@ -189,9 +192,8 @@ void main() {
     });
   });
 
-  testWidgets('16. renaming dead → game over updates every block in every logic and regenerates; one undo per file', (tester) async {
+  testWidgets('16. renaming dead → game over updates every block in every logic and regenerates', (tester) async {
     birdAndGame();
-    final birdBefore = p.scripts['Bird.rows']!;
     await openGameValues(tester, p);
     await tester.tap(find.byKey(const Key('game-value-state-dead')));
     await tester.pumpAndSettle();
@@ -203,9 +205,30 @@ void main() {
     expect(p.scripts['Bird.rows.ember'], contains('Game.data["state"] = "game over";'));
     expect(p.scripts['Game.rows.ember'], contains('Game.data["state"] != "game over"'));
     expect(EmberScripts.instance.compileError('Bird.rows.ember'), isNull);
-    expect(LogicHistory.instance.undo(LogicHistory.keyOf('p', 'Bird.rows')), birdBefore);
-    expect(LogicHistory.instance.undo(LogicHistory.keyOf('p', 'Bird.rows')), isNull, reason: 'one step');
-    expect(LogicHistory.instance.undo(LogicHistory.keyOf('p', 'Game.rows')), contains('"dead"'));
+  });
+
+  testWidgets('I2. after a state rename, Logic undo cannot take a logic back out of step with the game values', (tester) async {
+    birdAndGame();
+    // Earlier edits of Bird, before the rename.
+    final key = LogicHistory.keyOf('p', 'Bird.rows');
+    LogicHistory.instance.record(key, p.scripts['Bird.rows']!);
+    final earlier = doc(p, 'Bird.rows')..rows.first.enabled = false;
+    LogicFiles.save(p, 'Bird.rows', earlier);
+    LogicHistory.instance.record(key, p.scripts['Bird.rows']!);
+    await openGameValues(tester, p);
+    await tester.tap(find.byKey(const Key('game-value-state-dead')));
+    await tester.pumpAndSettle();
+    await typeStateName(tester, 'over');
+    await save(tester);
+    // Undo everything there is to undo: every version still agrees with game.values.
+    for (final f in ['Bird.rows', 'Game.rows']) {
+      final k = LogicHistory.keyOf('p', f);
+      for (var json = p.scripts[f]; json != null; json = LogicHistory.instance.undo(k)) {
+        final g = generateRows((RowsDoc.parse(json) as RowsLoaded).doc, logicName: f);
+        expect(g.problems, isEmpty, reason: '$f: ${g.problems}');
+        expect(json, isNot(contains('"dead"')), reason: f);
+      }
+    }
   });
 
   testWidgets('17. deleting a used state is blocked, naming the logics; an unused one goes', (tester) async {
@@ -237,7 +260,7 @@ void main() {
     late List<String> ids;
 
     void textState() {
-      GameValues.instance.set([const GameValue(name: 'state', type: GameValueType.text, initial: 'ready')]);
+      GameValues.instance.set([const GameValue(name: 'state', type: GameValueType.text, initial: 'ready'), scoreValue]);
       p.scripts[GameValues.fileName] = GameValues.instance.toJsonText();
       final bird = RowsDoc();
       row(bird, use(bird, 'event.frame'), when: [
@@ -284,6 +307,124 @@ void main() {
       expect(p.scripts['Bird.rows'], before);
       expect(p.scripts['Bird.rows.ember'], birdScript);
       expect(GameValues.instance.byName('state')!.isState, isTrue);
+    });
+
+    testWidgets('I1. renaming a prefilled chip converts the blocks using the old text to the new name', (tester) async {
+      textState();
+      await openGameValues(tester, p);
+      await chooseType(tester, 'State');
+      await tester.tap(find.byKey(const Key('game-value-state-dead')));
+      await tester.pumpAndSettle();
+      await typeStateName(tester, 'game over');
+      await save(tester);
+      expect(find.text("Also turn 2 'state == …' checks and 1 'Set state to …' block into state blocks?"), findsOneWidget);
+      await tester.tap(find.text('Convert'));
+      await tester.pumpAndSettle();
+      final r = doc(p, 'Bird.rows').rows.single;
+      expect([for (final b in r.blocks) (b.blockId, b.args['state'])], [
+        ('event.frame', null),
+        ('cond.stateIs', 'playing'),
+        ('cond.stateIs', 'game over'),
+        ('act.setState', 'game over'),
+        ('act.set', null),
+      ]);
+      expect(GameValues.instance.byName('state')!.states, ['ready', 'playing', 'game over']);
+      expect(generateRows(doc(p, 'Bird.rows'), logicName: 'Bird').problems, isEmpty);
+      expect(p.scripts['Bird.rows.ember'], isNot(contains('"dead"')));
+    });
+
+    testWidgets('I1. "Keep as they are" after removing a chip: the compare with a text not in the list is a problem', (tester) async {
+      textState();
+      await openGameValues(tester, p);
+      await chooseType(tester, 'State');
+      await tester.tap(find.descendant(of: find.byKey(const Key('game-value-state-dead')), matching: find.byTooltip('Remove state')));
+      await tester.pumpAndSettle();
+      await save(tester);
+      await tester.tap(find.text('Keep as they are'));
+      await tester.pumpAndSettle();
+      final g = generateRows(doc(p, 'Bird.rows'), logicName: 'Bird');
+      expect(g.problems.map((x) => x.message).toSet(), {'"dead" is not one of state\'s states (ready, playing).'});
+    });
+
+    testWidgets('M3. compare texts are trimmed into one chip, and Save works', (tester) async {
+      GameValues.instance.set([const GameValue(name: 'state', type: GameValueType.text, initial: 'ready')]);
+      p.scripts[GameValues.fileName] = GameValues.instance.toJsonText();
+      final bird = RowsDoc();
+      row(bird, use(bird, 'event.frame'), when: [
+        use(bird, 'cond.compare', {'a': game('state'), 'op': '==', 'b': {'text': ' ready'}}),
+        use(bird, 'cond.compare', {'a': game('state'), 'op': '==', 'b': {'text': 'go '}}),
+      ]);
+      LogicFiles.save(p, 'Bird.rows', bird);
+      await openGameValues(tester, p);
+      await chooseType(tester, 'State');
+      expect(find.byKey(const Key('game-value-state-ready')), findsOneWidget);
+      expect(find.byKey(const Key('game-value-state-go')), findsOneWidget);
+      expect(find.byType(InputChip), findsNWidgets(2));
+      await save(tester);
+      await tester.tap(find.text('Convert'));
+      await tester.pumpAndSettle();
+      expect(GameValues.instance.byName('state')!.states, ['ready', 'go']);
+      expect(statesIn(doc(p, 'Bird.rows')), ['ready', 'go']);
+    });
+  });
+
+  testWidgets('M1. a malformed states list loads cleaned, and the dialog can Save', (tester) async {
+    GameValues.instance.load('[{"name":"state","type":"text","initial":"a","states":["a", 5, "b\\nc", "${'x' * 30}", null, " a "]}]');
+    expect(GameValues.instance.byName('state')!.states, ['a']);
+    await openGameValues(tester, p);
+    await save(tester);
+    expect(find.byType(AlertDialog), findsNothing, reason: 'saved and closed');
+    expect(GameValues.instance.byName('state')!.states, ['a']);
+  });
+
+  group('I3. per-object overrides of a logic State value', () {
+    late EmberEntity enemy, enemy3;
+
+    Future<void> openLogicValues(WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1400, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final d = RowsDoc(values: [modeValue]);
+      row(d, use(d, 'event.frame'), when: [use(d, 'cond.stateIs', {'value': {'logic': 'mode'}, 'is': 'is', 'state': 'patrol'})]);
+      LogicFiles.save(p, 'Enemy.rows', d);
+      EmberEntity make(String name) => EmberEntity(name: name)..addComponent(Transform2DComponent(position: Vector2.zero(), size: Vector2(10, 10)));
+      enemy = make('Enemy');
+      LogicFiles.attach(enemy, 'Enemy.rows');
+      enemy3 = make('Enemy 3');
+      LogicFiles.attach(enemy3, 'Enemy.rows').vars['mode'] = 'chase';
+      final main = p.scenes['Main']!..addEntity(enemy);
+      p.scenes['Level 2'] = EmberScene(name: 'Level 2')..addEntity(enemy3);
+      engine.loadScene(main);
+      engine.selectEntity(enemy);
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: LogicPanel(engine: engine, project: p))));
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('logic-values')));
+      await tester.pumpAndSettle();
+    }
+
+    Object? modeOf(EmberEntity e) => e.getComponent<ScriptComponent>()!.vars['mode'];
+
+    testWidgets('renaming chase → hunt renames the overrides too, in every scene', (tester) async {
+      await openLogicValues(tester);
+      enemy.getComponent<ScriptComponent>()!.vars['mode'] = 'chase';
+      await tester.tap(find.byKey(const Key('logic-value-state-chase')));
+      await tester.pumpAndSettle();
+      await typeStateName(tester, 'hunt');
+      await save(tester);
+      expect(doc(p, 'Enemy.rows').values.single.states, ['patrol', 'hunt']);
+      expect(modeOf(enemy), 'hunt');
+      expect(modeOf(enemy3), 'hunt', reason: 'another scene');
+    });
+
+    testWidgets('removing a state only an override uses is blocked', (tester) async {
+      await openLogicValues(tester);
+      final before = p.scripts['Enemy.rows'];
+      await tester.tap(find.descendant(of: find.byKey(const Key('logic-value-state-chase')), matching: find.byTooltip('Remove state')));
+      await tester.pumpAndSettle();
+      await save(tester);
+      expect(find.text("'chase' is used by 1 object (Enemy 3). Change them first."), findsOneWidget);
+      expect(p.scripts['Enemy.rows'], before);
+      expect(modeOf(enemy3), 'chase');
     });
   });
 

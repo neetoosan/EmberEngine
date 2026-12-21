@@ -333,6 +333,54 @@ void onUpdate(dt) {
     });
   });
 
+  group('review fixes', () {
+    test('I1. a compare or Set on a State value with a text not in its states is a problem; one in the list is fine', () {
+      final d = RowsDoc();
+      final bad = use(d, 'cond.compare', {'a': game('state'), 'op': '==', 'b': {'text': 'dead'}});
+      final badLeft = use(d, 'cond.compare', {'a': {'text': 'dead'}, 'op': '!=', 'b': game('state')});
+      final good = use(d, 'cond.compare', {'a': game('state'), 'op': '!=', 'b': {'text': 'playing'}});
+      final badSet = use(d, 'act.set', {'target': game('state'), 'value': {'text': 'dead'}});
+      final goodSet = use(d, 'act.set', {'target': game('state'), 'value': {'text': 'game over'}});
+      final plainText = use(d, 'act.set', {'target': game('title'), 'value': {'text': 'dead'}});
+      row(d, use(d, 'event.frame'), when: [bad, badLeft, good], then: [badSet, goodSet, plainText]);
+      final g = gen(d);
+      const message = '"dead" is not one of state\'s states (ready, playing, game over).';
+      expect({for (final p in g.problems) p.elementId: p.message}, {bad.id: message, badLeft.id: message, badSet.id: message});
+      expect(g.source, contains('if (false && false && Game.data["state"] != "playing") {'));
+      expect(g.source, isNot(contains('Game.data["state"] = "dead";')));
+      expect(g.source, contains('Game.data["state"] = "game over";'));
+      expect(g.source, contains('Game.data["title"] = "dead";'), reason: 'a plain text value takes any text');
+    });
+
+    test('M1. a hand-edited states list loads cleaned: no non-texts, line breaks or overlong names', () {
+      final v = GameValue.fromJson({
+        'name': 'state',
+        'type': 'text',
+        'initial': 'x\ny',
+        'states': [5, true, null, {'k': 1}, 'x\ny', 'x' * 25, 'a\u2028b', ' ok ', 'x' * 24, 'ok'],
+      });
+      expect(v.states, ['ok', 'x' * 24]);
+      expect(v.initial, 'ok');
+      expect(LogicValue.fromJson({'name': 'm', 'type': 'text', 'initial': 3, 'states': [3, 4]}).states, isNull);
+    });
+
+    test('M7. a row or block id that is not a plain word makes the file unreadable, so it never reaches code', () {
+      final d = RowsDoc();
+      row(d, use(d, 'event.every', {'seconds': 1}), then: [use(d, 'act.restart')]);
+      final json = d.toJson();
+      final rowJson = (json['rows'] as List).single as Map;
+      rowJson['id'] = 'r1; restart(); var x';
+      expect(RowsDoc.parse(jsonEncode(json)), isA<RowsUnreadable>());
+      rowJson['id'] = 'r1';
+      (rowJson['event'] as Map)['id'] = 'b1 = 0; restart(); var y';
+      expect(RowsDoc.parse(jsonEncode(json)), isA<RowsUnreadable>());
+      (rowJson['event'] as Map)['id'] = 'b_1';
+      final ok = RowsDoc.parse(jsonEncode(json));
+      expect(ok, isA<RowsLoaded>());
+      expect(gen((ok as RowsLoaded).doc).source, contains('_every_r1'));
+    });
+  });
+
   group('doctor', () {
     BlockUse compare(RowsDoc d, Object? a, String op, Object? b) => use(d, 'cond.compare', {'a': a, 'op': op, 'b': b});
     Map<String, Object?> text(String t) => {'text': t};

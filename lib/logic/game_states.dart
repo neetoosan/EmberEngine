@@ -6,13 +6,14 @@
 /// state blocks.
 library;
 
+import '../scripting/game_values.dart';
 import 'block_catalog.dart';
 import 'rows_model.dart';
 
 /// The longest a state name can be.
-const int maxStateLength = 24;
+const int maxStateLength = GameValue.maxStateLength;
 
-final RegExp _lineBreak = RegExp('[\r\n\u2028\u2029]');
+final RegExp _lineBreak = RegExp('[\r\n\u0085\u2028\u2029]');
 
 /// Why [name] can't be a state name, or null if it can. Any text up to
 /// [maxStateLength] characters without line breaks (spaces and quotes are fine).
@@ -90,35 +91,36 @@ List<String> textsUsedWith(RowsDoc doc, String kind, String value, {bool sets = 
   return out;
 }
 
-/// How many compares and Set blocks of [value] against one of [states]
-/// [convertToStateBlocks] would turn into state blocks.
-({int compares, int sets}) convertibleBlocks(RowsDoc doc, String kind, String value, List<String> states) {
+/// How many compares and Set blocks of [value] [convertToStateBlocks] would
+/// turn into state blocks ([states]: text → the state it becomes).
+({int compares, int sets}) convertibleBlocks(RowsDoc doc, String kind, String value, Map<String, String> states) {
   var compares = 0, sets = 0;
   for (final b in doc.rows.expand((r) => r.blocks)) {
-    if (states.contains(_comparedText(b, kind, value))) compares++;
-    if (states.contains(_setText(b, kind, value))) sets++;
+    if (states.containsKey(_comparedText(b, kind, value))) compares++;
+    if (states.containsKey(_setText(b, kind, value))) sets++;
   }
   return (compares: compares, sets: sets);
 }
 
-/// Turns `value == "x"` / `!=` compares into "value is / is not x" and
-/// "Set value to x" into "Switch value to x", for every x in [states]. The
-/// blocks keep their ids, and the generated code stays the same. Texts not
-/// in [states] are left alone. True if a block changed.
-bool convertToStateBlocks(RowsDoc doc, String kind, String value, List<String> states) {
+/// Turns `value == "x"` / `!=` compares into "value is / is not X" and
+/// "Set value to x" into "Switch value to X", for every text x in [states]
+/// (text → the state X it becomes: a chip renamed while converting). The
+/// blocks keep their ids; with unrenamed states the generated code stays
+/// the same. Other texts are left alone. True if a block changed.
+bool convertToStateBlocks(RowsDoc doc, String kind, String value, Map<String, String> states) {
   var changed = false;
   final ref = {kind: value};
   for (final r in doc.rows) {
     for (var i = 0; i < r.conditions.length; i++) {
-      final c = r.conditions[i], t = _comparedText(c, kind, value);
-      if (t == null || !states.contains(t)) continue;
+      final c = r.conditions[i], t = states[_comparedText(c, kind, value)];
+      if (t == null) continue;
       r.conditions[i] = BlockUse(id: c.id, blockId: 'cond.stateIs', args: {'value': {...ref}, 'is': c.args['op'] == '==' ? 'is' : 'is not', 'state': t});
       changed = true;
     }
     for (final list in [r.actions, r.otherwise]) {
       for (var i = 0; i < list.length; i++) {
-        final a = list[i], t = _setText(a, kind, value);
-        if (t == null || !states.contains(t)) continue;
+        final a = list[i], t = states[_setText(a, kind, value)];
+        if (t == null) continue;
         list[i] = BlockUse(id: a.id, blockId: 'act.setState', args: {'value': {...ref}, 'state': t});
         changed = true;
       }
@@ -133,12 +135,28 @@ class StateEdits {
   /// Value → (old state → new state).
   final Map<String, Map<String, String>> renames;
 
-  /// Values whose text compares and Set blocks become state blocks, with their states.
-  final Map<String, List<String>> convert;
+  /// Values whose text compares and Set blocks become state blocks: for
+  /// each, text → the state it becomes.
+  final Map<String, Map<String, String>> convert;
 
   const StateEdits({this.renames = const {}, this.convert = const {}});
 
   bool get isEmpty => renames.isEmpty && convert.isEmpty;
+
+  /// Renames per-object overrides ([vars] of an object using a logic whose
+  /// logic values these edits are about). True if one changed.
+  bool applyToVars(Map<String, Object?> vars, void Function(String name, String state) set) {
+    var changed = false;
+    for (final e in renames.entries) {
+      final v = vars[e.key];
+      final to = v is String ? e.value[v] : null;
+      if (to != null && to != v) {
+        set(e.key, to);
+        changed = true;
+      }
+    }
+    return changed;
+  }
 
   /// Applies the edits to [doc], whose values of [kind] they are about. True if it changed.
   bool applyTo(RowsDoc doc, String kind) {
@@ -154,14 +172,17 @@ class StateEdits {
 }
 
 /// Where values of one kind (`game` or `logic`) are used: the logics to
-/// look in, by their display name.
+/// look in, by their display name, and (for logic values) the objects
+/// using the logic, with their Inspector values.
 class StateUses {
   final String kind;
   final Map<String, RowsDoc> logics;
-  const StateUses(this.kind, this.logics);
+  final List<({String name, Map<String, Object?> vars})> objects;
+  const StateUses(this.kind, this.logics, {this.objects = const []});
 
-  /// Blocks naming [state] of [value], and the logics they are in (sorted).
-  ({int count, List<String> logics}) uses(String value, String state) {
+  /// Blocks naming [state] of [value], the logics they are in (sorted), and
+  /// the objects whose own value is [state].
+  ({int count, List<String> logics, List<String> objects}) uses(String value, String state) {
     var count = 0;
     final where = <String>[];
     for (final e in logics.entries) {
@@ -169,13 +190,25 @@ class StateUses {
       if (n > 0) where.add(e.key);
       count += n;
     }
-    return (count: count, logics: where..sort());
+    return (count: count, logics: where..sort(), objects: [for (final o in objects) if (o.vars[value] == state) o.name]);
+  }
+
+  /// "'chase' is used by 2 blocks in Enemy and 1 object (Enemy 3). Change
+  /// them first.", or null when nothing uses [state].
+  String? inUse(String value, String state) {
+    final u = uses(value, state);
+    String n(int count, String what) => '$count $what${count == 1 ? '' : 's'}';
+    final parts = [
+      if (u.count > 0) '${n(u.count, 'block')} in ${u.logics.join(', ')}',
+      if (u.objects.isNotEmpty) '${n(u.objects.length, 'object')} (${u.objects.join(', ')})',
+    ];
+    return parts.isEmpty ? null : "'$state' is used by ${parts.join(' and ')}. Change them first.";
   }
 
   /// The texts [value] is compared with or set to, anywhere.
   List<String> texts(String value) => {for (final d in logics.values) ...textsUsedWith(d, kind, value)}.toList();
 
-  ({int compares, int sets}) convertible(String value, List<String> states) {
+  ({int compares, int sets}) convertible(String value, Map<String, String> states) {
     var compares = 0, sets = 0;
     for (final d in logics.values) {
       final c = convertibleBlocks(d, kind, value, states);

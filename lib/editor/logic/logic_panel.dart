@@ -307,7 +307,15 @@ class _LogicPanelState extends State<LogicPanel> {
   Future<void> _editLogicValues(EmberProject p, String file) async {
     final r = RowsDoc.parse(p.scripts[file] ?? '');
     if (r is! RowsLoaded) return;
-    final after = await LogicValuesDialog.show(context, r.doc, logicName: LogicFiles.displayName(file));
+    // Objects running this logic in every scene: their own values follow renamed states.
+    final script = LogicFiles.scriptOf(file);
+    final objects = [
+      for (final scene in {widget.engine.activeScene, ...p.scenes.values})
+        for (final e in scene.allEntities)
+          for (final c in e.getComponents<ScriptComponent>())
+            if (c.scriptName == script) c,
+    ];
+    final after = await LogicValuesDialog.show(context, r.doc, logicName: LogicFiles.displayName(file), objects: objects);
     if (after == null || !mounted) return;
     _changed(p, file, r.doc, after);
   }
