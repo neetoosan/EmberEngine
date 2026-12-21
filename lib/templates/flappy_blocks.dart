@@ -44,8 +44,13 @@ class _Logic {
   BlockUse frame() => b('event.frame');
   BlockUse flapOrTap() => b('event.actionOrTap', {'action': 'jump'});
   BlockUse compare(Object? a, String op, Object? c) => b('cond.compare', {'a': a, 'op': op, 'b': c});
-  BlockUse stateIs(String s) => compare(game('state'), '==', text(s));
-  BlockUse stateIsNot(String s) => compare(game('state'), '!=', text(s));
+
+  // The game state (ready, playing, game over)
+  BlockUse stateIs(String s) => b('cond.stateIs', {'value': game('state'), 'is': 'is', 'state': s});
+  BlockUse stateIsNot(String s) => b('cond.stateIs', {'value': game('state'), 'is': 'is not', 'state': s});
+  BlockUse switchTo(String s) => b('act.setState', {'value': game('state'), 'state': s});
+  BlockUse switchesTo(String s) => b('event.stateBecomes', {'value': game('state'), 'state': s});
+
   BlockUse set(Map<String, Object?> target, Object? value) => b('act.set', {'target': target, 'value': value});
   BlockUse setText(String entity, Object? value) => b('act.text', {'entityName': entity, 'text': value});
   BlockUse sound(String name, num volume) => b('act.sound', {'sound': name, 'volume': volume});
@@ -62,13 +67,17 @@ RowsDoc _game() {
     ..value('lowestGap', 150)
     ..value('highestGap', 330)
     ..value('spawnTimer', 0.0)
-    ..value('deadTime', 0.0);
-  l.row(l.start(), then: [
+    ..value('deadTime', 0.0)
+    ..value('best', 0);
+  // Runs at Play and after every restart: state starts as ready.
+  l.row(l.switchesTo('ready'), then: [
     l.setText('ScoreText', l.text('')),
     l.setText('MessageText', l.text('GET READY\n\nClick, tap or press Space\nto flap')),
   ]);
   l.row(l.flapOrTap(), when: [l.stateIs('ready')], comment: 'The first flap starts the game', then: [
-    l.set(l.game('state'), l.text('playing')),
+    l.switchTo('playing'),
+  ]);
+  l.row(l.switchesTo('playing'), then: [
     l.set(l.logic('spawnTimer'), 0.9),
     l.setText('MessageText', l.text('')),
     l.setText('ScoreText', l.textWith([l.game('score')])),
@@ -84,10 +93,22 @@ RowsDoc _game() {
       'y': l.block('val.random', {'a': l.logic('lowestGap'), 'b': l.logic('highestGap')}),
     }),
   ]);
-  l.row(l.frame(), when: [l.stateIs('dead')], then: [
+  l.row(l.switchesTo('game over'), then: [
+    l.set(l.logic('best'), l.formula('max(Game.data["score"], loadValue("best", 0))')),
+    l.b('act.save', {'value': l.logic('best'), 'key': 'best'}),
+    l.sound('hit', 0.9),
+    l.setText('MessageText', l.textWith([
+      {'text': 'GAME OVER\n\nScore '},
+      l.game('score'),
+      {'text': '    Best '},
+      l.logic('best'),
+      {'text': '\n\nClick or Space to retry'},
+    ])),
+  ]);
+  l.row(l.frame(), when: [l.stateIs('game over')], then: [
     l.b('act.addPerSecond', {'target': l.logic('deadTime'), 'amount': 1}),
   ]);
-  l.row(l.flapOrTap(), when: [l.stateIs('dead'), l.compare(l.logic('deadTime'), '>', 0.8)], comment: 'Retry', then: [
+  l.row(l.flapOrTap(), when: [l.stateIs('game over'), l.compare(l.logic('deadTime'), '>', 0.8)], comment: 'Retry', then: [
     l.b('act.restart'),
   ]);
   return l.doc;
@@ -102,15 +123,14 @@ RowsDoc _bird() {
     ..value('velocity', 0.0)
     ..value('alive', true)
     ..value('hoverTime', 0.0)
-    ..value('baseY', 0.0)
-    ..value('best', 0);
+    ..value('baseY', 0.0);
   final myX = l.block('val.selfX'), myY = l.block('val.selfY');
   l.row(l.start(), then: [l.set(l.logic('baseY'), myY)]);
   l.row(l.frame(), when: [l.stateIs('ready')], comment: 'Hover while waiting', then: [
     l.b('act.addPerSecond', {'target': l.logic('hoverTime'), 'amount': 1}),
     l.setPos(myX, l.formula('baseY + sin(hoverTime * 6) * 6')),
   ]);
-  l.row(l.flapOrTap(), when: [l.compare(l.logic('alive'), '==', true), l.stateIsNot('dead')], comment: 'Flap', then: [
+  l.row(l.flapOrTap(), when: [l.compare(l.logic('alive'), '==', true), l.stateIsNot('game over')], comment: 'Flap', then: [
     l.set(l.logic('velocity'), l.logic('flapVelocity')),
     l.sound('jump', 0.5),
   ]);
@@ -137,18 +157,10 @@ RowsDoc _bird() {
     l.set(l.logic('alive'), false),
   ]);
   l.row(l.frame(), when: [l.compare(l.logic('alive'), '==', false), l.stateIs('playing')], comment: 'Game over', then: [
-    l.set(l.game('state'), l.text('dead')),
+    l.switchTo('game over'),
+  ]);
+  l.row(l.switchesTo('game over'), then: [
     l.set(l.logic('velocity'), l.formula('max(velocity, 0)')),
-    l.set(l.logic('best'), l.formula('max(Game.data["score"], loadValue("best", 0))')),
-    l.b('act.save', {'value': l.logic('best'), 'key': 'best'}),
-    l.sound('hit', 0.9),
-    l.setText('MessageText', l.textWith([
-      {'text': 'GAME OVER\n\nScore '},
-      l.game('score'),
-      {'text': '    Best '},
-      l.logic('best'),
-      {'text': '\n\nClick or Space to retry'},
-    ])),
     l.b('act.anim', {'clip': 'crashed'}),
   ]);
   l.row(l.frame(), when: [l.stateIsNot('ready')], comment: 'Nose up while rising, dive as it falls', then: [
@@ -174,7 +186,7 @@ RowsDoc _scroller() {
   final l = _Logic()
     ..value('speed', 120)
     ..value('wrapWidth', 32);
-  l.row(l.frame(), when: [l.stateIsNot('dead')], then: [l.moveLeft()]);
+  l.row(l.frame(), when: [l.stateIsNot('game over')], then: [l.moveLeft()]);
   l.row(l.frame(), when: [l.compare(l.block('val.selfX'), '<=', l.formula('-wrapWidth'))], comment: 'Wrap around seamlessly', then: [
     l.setPos(l.formula('self.x + wrapWidth'), l.block('val.selfY')),
   ]);
@@ -191,7 +203,7 @@ RowsDoc _cloud() {
 }
 
 const _gameValues = [
-  GameValue(name: 'state', type: GameValueType.text, initial: 'ready'),
+  GameValue(name: 'state', type: GameValueType.text, initial: 'ready', states: ['ready', 'playing', 'game over']),
   GameValue(name: 'score', type: GameValueType.number, initial: 0),
 ];
 

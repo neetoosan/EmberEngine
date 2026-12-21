@@ -27,11 +27,17 @@ class _Logic {
   BlockUse always() => b('event.frame');
   BlockUse anim(String clip) => b('act.anim', {'clip': clip});
   BlockUse sound(String name, num volume) => b('act.sound', {'sound': name, 'volume': volume});
+
+  // The game state (playing, won)
+  BlockUse stateIs(String s) => b('cond.stateIs', {'value': {'game': 'state'}, 'is': 'is', 'state': s});
+  BlockUse switchTo(String s) => b('act.setState', {'value': {'game': 'state'}, 'state': s});
+  BlockUse switchesTo(String s) => b('event.stateBecomes', {'value': {'game': 'state'}, 'state': s});
 }
 
 RowsDoc _hero() {
   final l = _Logic()..value('fallLimit', 600); // below this y the hero fell into a pit
-  l.row(l.always(), then: [l.b('act.platformControls', {'jump': 'Space, W or ↑'}), l.b('act.faceRun')]);
+  // Once every coin is found the hero stops taking input; it still falls and slows down.
+  l.row(l.always(), when: [l.stateIs('playing')], then: [l.b('act.platformControls', {'jump': 'Space, W or ↑'}), l.b('act.faceRun')]);
   l.row(l.always(), when: [l.b('cond.running')], then: [l.anim('run')], otherwise: [l.anim('idle')]);
   l.row(l.always(), when: [l.b('cond.inAir')], then: [l.anim('jump')]);
   l.row(l.b('event.jumps'), then: [l.sound('jump', 0.5)]);
@@ -78,14 +84,18 @@ RowsDoc _hud() {
       },
     }),
   ]);
-  l.row(l.b('event.reaches', {'value': {'game': 'coins'}, 'target': {'logic': 'total'}}), then: [
+  l.row(l.b('event.reaches', {'value': {'game': 'coins'}, 'target': {'logic': 'total'}}), then: [l.switchTo('won')]);
+  l.row(l.switchesTo('won'), then: [
     l.b('act.text', {'entityName': 'Message', 'text': {'text': 'You found every coin!'}}),
     l.sound('coin', 0.9),
   ]);
   return l.doc;
 }
 
-const _gameValues = [GameValue(name: 'coins', type: GameValueType.number, initial: 0)];
+const _gameValues = [
+  GameValue(name: 'coins', type: GameValueType.number, initial: 0),
+  GameValue(name: 'state', type: GameValueType.text, initial: 'playing', states: ['playing', 'won']),
+];
 
 /// The template's project files: `game.values`, each `.rows` logic and its
 /// generated `.rows.ember`.

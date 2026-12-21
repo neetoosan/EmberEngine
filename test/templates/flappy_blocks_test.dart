@@ -18,6 +18,7 @@ import 'package:ember_engine/scripting/api.dart';
 import 'package:ember_engine/scripting/game_values.dart';
 import 'package:ember_engine/scripting/script_library.dart';
 import 'package:ember_engine/subsystems/two_d/flame_components.dart';
+import 'package:ember_engine/subsystems/two_d/sprite_animator.dart';
 import 'package:ember_engine/subsystems/ui/ui_text.dart';
 import 'package:ember_engine/templates/flappy_blocks.dart';
 import 'package:ember_engine/templates/flappy_game.dart';
@@ -110,11 +111,59 @@ void main() {
       checkExports: false,
       assetExists: (path) async => true,
     );
-    for (final i in doctor.where((i) => i.category == 'Logic' && i.title != 'Logic states')) {
+    for (final i in doctor.where((i) => i.category == 'Logic')) {
       expect(i.status, HealthStatus.passed, reason: '${i.title}: ${i.details}');
     }
-    // Its text "state" is compared with ready, playing and dead: the Doctor suggests a State value.
-    expect(doctor.singleWhere((i) => i.title == 'Logic states').details, 'state looks like a list of states. Make it a State value?');
+    expect(doctor.where((i) => i.title == 'Logic states'), isEmpty, reason: 'state is a State value');
+  });
+
+  test('22. state is a State value; only state blocks use it; best lives in Game', () {
+    final files = flappyBlocksFiles();
+    final state = GameValues.parse(files[GameValues.fileName]).firstWhere((v) => v.name == 'state');
+    expect(state.isState, isTrue);
+    expect(state.states, ['ready', 'playing', 'game over']);
+    expect(state.initial, 'ready');
+    expect(state.lifetime, GameValueLifetime.resetOnRestart);
+    bool namesState(Object? v) => v is Map && v['game'] == 'state';
+    var stateBlocks = 0;
+    for (final f in files.keys.where(LogicFiles.isLogicFile)) {
+      final doc = (RowsDoc.parse(files[f]!) as RowsLoaded).doc;
+      for (final b in doc.rows.expand((r) => r.blocks)) {
+        if (b.blockId == 'cond.compare') expect(namesState(b.args['a']) || namesState(b.args['b']), isFalse, reason: '$f ${b.id} compares state');
+        if (b.blockId == 'act.set') expect(namesState(b.args['target']), isFalse, reason: '$f ${b.id} sets state');
+        if (const {'cond.stateIs', 'act.setState', 'event.stateBecomes'}.contains(b.blockId) && namesState(b.args['value'])) stateBlocks++;
+      }
+      expect(generateRows(doc, logicName: LogicFiles.displayName(f)).problems, isEmpty, reason: f);
+    }
+    expect(stateBlocks, greaterThan(10));
+    final game = (RowsDoc.parse(files['Game.rows']!) as RowsLoaded).doc;
+    final bird = (RowsDoc.parse(files['Bird.rows']!) as RowsLoaded).doc;
+    expect(game.values.map((v) => v.name), contains('best'));
+    expect(bird.values.map((v) => v.name), isNot(contains('best')));
+    expect(game.rows.any((r) => r.event.blockId == 'event.start'), isFalse, reason: '"switches to ready" replaces the start row');
+  });
+
+  test('23. GET READY shows on the first frame and after a restart; the crash shows Score / Best and the crashed animation', () {
+    expect(text('MessageText'), startsWith('GET READY'), reason: 'first frame');
+    expect(text('ScoreText'), isEmpty);
+    tapToFlap();
+    expect(text('MessageText'), isEmpty);
+    expect(text('ScoreText'), '0');
+    SaveData.instance.setInt('best', 4);
+    EmberScripts.instance.gameData['score'] = 2;
+    scriptOf('Bird').instance!.fields['alive'] = false;
+    run(0.1);
+    expect(game('state'), 'game over');
+    expect(text('MessageText'), 'GAME OVER\n\nScore 2    Best 4\n\nClick or Space to retry');
+    final animator = engine.activeScene.findByName('Bird')!.getComponent<SpriteAnimatorComponent>()!;
+    expect(animator.currentClip, 'crashed');
+    run(1.0);
+    tapToFlap();
+    run(0.1);
+    expect(game('state'), 'ready');
+    expect(text('MessageText'), startsWith('GET READY'), reason: 'after the restart');
+    expect(text('ScoreText'), isEmpty);
+    expect(engine.activeScene.findByName('Bird')!.getComponent<SpriteAnimatorComponent>()!.currentClip, isNot('crashed'));
   });
 
   test('waits in Ready until the first flap, then the bird rises and falls', () {
@@ -168,7 +217,7 @@ void main() {
     tapToFlap();
     spawnPipes(420);
     run(3.0, flapWhen: () => game('state') == 'playing' && birdY > 150);
-    expect(game('state'), 'dead');
+    expect(game('state'), 'game over');
     expect(text('MessageText'), contains('GAME OVER'));
     expect(SaveData.instance.getInt('best'), greaterThanOrEqualTo(game('score') as num));
 
@@ -184,7 +233,7 @@ void main() {
   test('falling to the ground ends the game', () {
     tapToFlap();
     run(2.0);
-    expect(game('state'), 'dead');
+    expect(game('state'), 'game over');
     expect(birdY, closeTo(Flappy.groundTop - 12, 0.01));
   });
 
@@ -266,7 +315,7 @@ void main() {
     EmberScripts.instance.gameData['score'] = 3;
     scriptOf('Bird').instance!.fields['alive'] = false;
     engine.step();
-    expect(game('state'), 'dead');
+    expect(game('state'), 'game over');
     expect(text('MessageText'), 'GAME OVER\n\nScore 3    Best 7\n\nClick or Space to retry');
     expect(SaveData.instance.getInt('best'), 7);
   });

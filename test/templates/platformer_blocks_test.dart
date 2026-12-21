@@ -83,7 +83,11 @@ void main() {
       final logics = files.keys.where(LogicFiles.isLogicFile).toList();
       expect(logics, unorderedEquals(['Hero.rows', 'Coin.rows', 'HUD.rows']));
       final values = GameValues.parse(files[GameValues.fileName]);
-      expect(values.map((v) => (v.name, v.type, v.initial, v.lifetime)), [('coins', GameValueType.number, 0, GameValueLifetime.resetOnRestart)]);
+      expect(values.map((v) => (v.name, v.type, v.initial, v.lifetime)), [
+        ('coins', GameValueType.number, 0, GameValueLifetime.resetOnRestart),
+        ('state', GameValueType.text, 'playing', GameValueLifetime.resetOnRestart),
+      ]);
+      expect(values.last.states, ['playing', 'won']);
       for (final f in logics) {
         final doc = (RowsDoc.parse(files[f]!) as RowsLoaded).doc;
         expect(doc.rows.expand((r) => r.blocks).where((b) => b.blockId == 'act.code'), isEmpty, reason: f);
@@ -96,6 +100,8 @@ void main() {
       expect(files['HUD.rows.ember'], contains(r'"Coins ${formatNumber(Game.data["coins"], 0)} / ${formatNumber(total, 0)}"'));
       expect(files['Hero.rows.ember'], contains('self.controller.move(_ctlRun, _ctlJumpHeld, _ctlJumpPressed);'));
       expect(files['Hero.rows.ember'], contains('Input.action("up")'), reason: 'Space, W or Up jump');
+      expect(files['Hero.rows.ember'], contains('if (Game.data["state"] == "playing") {'), reason: 'controls only while playing');
+      expect(files['HUD.rows.ember'], contains('Game.data["state"] = "won";'));
     });
 
     test('every object runs a .rows.ember logic; the project passes the Doctor', () async {
@@ -154,7 +160,7 @@ void main() {
       expect(heroAt.x, lessThan(5 * Quest.tile), reason: 'back at the start');
     });
 
-    test('collecting every coin shows the message', () {
+    test('24. collecting every coin switches the state to won and shows the message; controls stop, gravity stays', () {
       frames(5);
       final coins = engine.activeScene.allEntities.where((e) => e.tags.contains('coin')).toList();
       expect(coins, hasLength(12));
@@ -166,6 +172,17 @@ void main() {
       expect(EmberScripts.instance.gameData['coins'], 12);
       expect(text('HUD'), 'Coins 12 / 12');
       expect(text('Message'), 'You found every coin!');
+      expect(EmberScripts.instance.gameData['state'], 'won');
+
+      frames(30); // stand still
+      final at = heroAt;
+      Input.onKeyDown(LogicalKeyboardKey.arrowRight);
+      frames(30);
+      Input.onKeyUp(LogicalKeyboardKey.arrowRight);
+      expect(heroAt.x, closeTo(at.x, 0.5), reason: 'the controls stopped');
+      hero.getComponent<Transform2DComponent>()!.position = at - Vector2(0, 60);
+      frames(60);
+      expect(heroAt.y, closeTo(at.y, 1), reason: 'gravity still pulls it down');
     });
   });
 }
