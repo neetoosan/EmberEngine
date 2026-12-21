@@ -309,6 +309,64 @@ void main() {
     }
   });
 
+  group('16. off-screen blocks', () {
+    RowsDoc logic(String file) => (RowsDoc.parse(flappyBlocksFiles()[file]!) as RowsLoaded).doc;
+
+    test('the pipe and the cloud use them; no -60 / -40 compares remain', () {
+      final pipe = logic('Pipe.rows'), cloud = logic('Cloud.rows');
+      expect(pipe.rows.expand((r) => r.conditions).where((c) => c.blockId == 'cond.offScreen').map((c) => c.args['side']), ['left']);
+      final removal = pipe.rows.firstWhere((r) => r.conditions.any((c) => c.blockId == 'cond.offScreen'));
+      expect(removal.actions.map((a) => (a.blockId, a.args['who'])), [('act.destroy', 'self')]);
+      final wrap = cloud.rows.firstWhere((r) => r.event.blockId == 'event.leaves');
+      expect(wrap.event.args['side'], 'left');
+      expect(wrap.conditions, isEmpty);
+      expect(wrap.actions.single.blockId, 'act.setPos');
+      for (final doc in [pipe, cloud]) {
+        for (final c in doc.rows.expand((r) => r.conditions).where((c) => c.blockId == 'cond.compare')) {
+          expect([c.args['a'], c.args['b']], isNot(anyOf(contains(-60), contains(-40))), reason: '${c.args}');
+        }
+      }
+      expect(flappyBlocksFiles()['Pipe.rows.ember'], isNot(contains('-60')));
+      expect(flappyBlocksFiles()['Cloud.rows.ember'], isNot(contains('-40')));
+    });
+
+    test('the pipe count stays bounded over 60 s, and pipes go only once fully off the left', () {
+      tapToFlap();
+      final bird = engine.activeScene.findByName('Bird')!;
+      bird.removeComponent(bird.getComponent<FlameHitbox2DComponent>()!);
+      scriptOf('Bird').instance!.fields['gravity'] = 0;
+      scriptOf('Bird').instance!.fields['velocity'] = 0;
+      var most = 0;
+      var lowestX = double.infinity;
+      for (var f = 0; f < 60 * 60; f++) {
+        engine.step();
+        most = pipeCount > most ? pipeCount : most;
+        for (final e in engine.activeScene.rootEntities.where((e) => e.name == 'Pipe Template' && e.enabled)) {
+          final x = e.getComponent<Transform2DComponent>()!.position.x;
+          if (x < lowestX) lowestX = x;
+        }
+      }
+      expect(game('state'), 'playing');
+      expect(most, lessThanOrEqualTo(4));
+      expect(most, greaterThanOrEqualTo(2));
+      // The caps, 8 wider than the pipe, leave the screen when the pair is at x -30.
+      const capsGone = -(Flappy.pipeWidth + 8) / 2;
+      expect(lowestX, lessThan(capsGone + 2), reason: 'kept while the caps show');
+      expect(lowestX, greaterThanOrEqualTo(capsGone), reason: 'removed the frame they are gone');
+    });
+
+    test('clouds wrap back to the right edge once they have left on the left', () {
+      final cloud = engine.activeScene.findByName('Cloud_1')!.getComponent<Transform2DComponent>()!;
+      cloud.position = vm.Vector2(10, cloud.position.y);
+      run(2.0);
+      expect(cloud.position.x, closeTo(10 - 28, 1), reason: 'still partly visible');
+      run(1.5); // its right edge passes x 0 after about 3 s
+      expect(cloud.position.x, greaterThan(300), reason: 'wrapped to the right');
+      run(3.0);
+      expect(cloud.position.x, lessThan(300), reason: 'drifting in again');
+    });
+  });
+
   test('game over shows the score and the saved best', () {
     SaveData.instance.setInt('best', 7);
     tapToFlap();

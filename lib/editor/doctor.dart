@@ -516,6 +516,10 @@ class ProjectDoctor {
     // Text values compared with several texts: they look like states.
     final gameTexts = <String, Set<String>>{};
     final stateHints = <String>[];
+    // Off-screen blocks need a Camera 2D in the scene of each object using them.
+    var offScreenUsed = false;
+    final cameraNotes = <String>[];
+    final cameraScenes = _scenesWithCamera(input);
 
     for (final file in files) {
       final r = RowsDoc.parse(input.scripts[file]!);
@@ -559,10 +563,21 @@ class ProjectDoctor {
       }
 
       final users = objects.where((o) => o.components.any((c) => c.$1 == 'Script Component' && c.$2['scriptName'] == LogicFiles.scriptOf(file))).toList();
+      if (doc.rows.any((r) => r.enabled && r.blocks.any((b) => offScreenBlocks.contains(b.blockId)))) {
+        offScreenUsed = true;
+        for (final o in users.where((o) => !cameraScenes.contains(o.scene))) {
+          cameraNotes.add('${o.name} uses off-screen blocks ($file), but ${o.scene} has no enabled Camera 2D');
+        }
+      }
       for (final row in doc.rows.where((r) => r.enabled)) {
         for (final use in row.blocks) {
           final def = BlockCatalog.instance.byId(use.blockId);
           if (def == null) continue;
+          if (def.twoDOnly) {
+            for (final o in users.where((o) => !o.components.any((c) => c.$1 == 'Transform 2D'))) {
+              components.add('${where(use.id)}: "${_labelOf(def)}" works on 2D objects only, and ${o.name} (${o.scene}) is not 2D');
+            }
+          }
           for (final need in def.requires) {
             final label = requiredComponents[need]?.$1 ?? need, type = requiredComponents[need]?.$2 ?? need;
             for (final o in users.where((o) => !o.components.any((c) => c.$1 == type))) {
@@ -657,6 +672,16 @@ class ProjectDoctor {
               ? null
               : 'Add on-screen controls in Project Settings → Phones and tablets, and keep one logic with controls per object.',
         ),
+      if (offScreenUsed)
+        DiagnosticReportItem(
+          title: 'Logic camera',
+          category: 'Logic',
+          status: cameraNotes.isEmpty ? HealthStatus.passed : HealthStatus.warning,
+          details: cameraNotes.isEmpty ? 'Every object with off-screen blocks has a Camera 2D in its scene.' : _list(cameraNotes),
+          recommendation: cameraNotes.isEmpty
+              ? null
+              : 'Add a Camera 2D to the scene. Without one, objects always count as on the screen.',
+        ),
       if (stateHints.isNotEmpty)
         DiagnosticReportItem(
           title: 'Logic states',
@@ -674,6 +699,27 @@ class ProjectDoctor {
   static const _controlBlocks = {'act.platformControls', 'act.topDownControls', 'act.moveWithKeys'};
 
   static String _labelOf(BlockDef def) => def.label.replaceAll(RegExp(r'\s*\{\w+\}'), '').trim();
+
+  /// The scenes with an enabled Camera 2D (on an enabled object).
+  static Set<String> _scenesWithCamera(DoctorInput input) {
+    final out = <String>{};
+    void walk(String scene, Object? raw) {
+      if (raw is! Map || raw['enabled'] == false) return;
+      for (final c in (raw['components'] as List?) ?? const []) {
+        if (c is Map && c['type'] == 'Camera 2D' && (c['data'] as Map?)?['enabled'] != false) out.add(scene);
+      }
+      for (final child in (raw['children'] as List?) ?? const []) {
+        walk(scene, child);
+      }
+    }
+
+    for (final e in input.scenes.entries) {
+      for (final raw in (e.value['entities'] as List?) ?? const []) {
+        walk(e.key, raw);
+      }
+    }
+    return out;
+  }
 
   /// Every entity in every scene: where it is, its name, tags and components.
   static List<({String scene, String name, Set<String> tags, List<(String, Map<String, dynamic>)> components})> _entities(DoctorInput input) {

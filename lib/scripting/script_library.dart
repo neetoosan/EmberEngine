@@ -58,6 +58,13 @@ class EmberScripts extends ChangeNotifier {
   /// Seconds in the last onUpdate / onFixedUpdate.
   double dt = 1 / 60;
 
+  /// Game frames run so far (never goes back, unlike the engine's FPS count).
+  int ticks = 0;
+
+  /// The [ticks] at which each object's `clicked` was last read: an object
+  /// that checks `clicked` takes clicks from the objects under it.
+  final Map<EmberEntity, int> clickReaders = {};
+
   /// `Game.data`: shared by all scripts and kept across level changes and
   /// restarts (lives, score, inventory). Emptied when Play starts.
   final Map<Object?, Object?> gameData = {};
@@ -156,6 +163,7 @@ class EmberScripts extends ChangeNotifier {
     output.clear();
     gameData.clear();
     GameValues.instance.applyAll(gameData);
+    clickReaders.clear();
     current = null;
     notifyListeners();
   }

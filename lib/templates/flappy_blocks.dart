@@ -5,8 +5,11 @@ library;
 
 import 'dart:convert';
 
+import 'package:vector_math/vector_math_64.dart' as vm;
+
 import '../core/game_script.dart';
 import '../core/scene.dart';
+import '../core/transform2d.dart';
 import '../logic/logic_files.dart';
 import '../logic/rows_generator.dart';
 import '../logic/rows_model.dart';
@@ -176,7 +179,7 @@ RowsDoc _bird() {
 RowsDoc _pipe() {
   final l = _Logic()..value('speed', 120);
   l.row(l.frame(), when: [l.stateIs('playing')], then: [l.moveLeft()]);
-  l.row(l.frame(), when: [l.compare(l.block('val.selfX'), '<', -60)], comment: 'Gone off the left edge', then: [
+  l.row(l.frame(), when: [l.b('cond.offScreen', {'side': 'left'})], comment: 'Gone off the left edge', then: [
     l.b('act.destroy', {'who': 'self'}),
   ]);
   return l.doc;
@@ -196,7 +199,7 @@ RowsDoc _scroller() {
 RowsDoc _cloud() {
   final l = _Logic()..value('speed', 14);
   l.row(l.frame(), then: [l.moveLeft()]);
-  l.row(l.frame(), when: [l.compare(l.block('val.selfX'), '<', -40)], comment: 'Back to the right edge', then: [
+  l.row(l.b('event.leaves', {'side': 'left'}), comment: 'Back to the right edge', then: [
     l.setPos(328, l.block('val.selfY')),
   ]);
   return l.doc;
@@ -245,5 +248,9 @@ EmberScene buildFlappyBlocksScene() {
     }
   }
   scene.findByName('Bird')!.addComponent(SpriteAnimatorComponent(clips: 'flap=0-2@11; crashed=1', defaultClip: 'flap'));
+  // The pair's box spans the caps, so "off the screen (left)" waits until they are gone.
+  scene.findByName('Pipe Template')!.getComponent<Transform2DComponent>()!
+    ..size = vm.Vector2(Flappy.pipeWidth + 8, Flappy.gap)
+    ..anchor = EmberAnchor.center;
   return scene;
 }

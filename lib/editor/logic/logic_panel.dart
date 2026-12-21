@@ -7,6 +7,7 @@ import '../../core/engine_loop.dart';
 import '../../core/entity.dart';
 import '../../core/event_bus.dart';
 import '../../core/game_script.dart';
+import '../../logic/block_catalog.dart';
 import '../../logic/logic_files.dart';
 import '../../logic/logic_history.dart';
 import '../../logic/rows_model.dart';
@@ -349,6 +350,11 @@ class _LogicPanelState extends State<LogicPanel> {
     LogicHistory.instance.record(historyKey(p, file), text!);
     if (_mode == _Mode.script) return _scriptView(p, file);
     final problems = _problemsOf(p, file, doc, text);
+    if (!BlockCatalog.is2D(e)) {
+      for (final pr in twoDOnlyProblems(doc)) {
+        problems.putIfAbsent(pr.elementId, () => pr.message);
+      }
+    }
     final ids = {for (final r in doc.rows) ...[r.id, for (final b in r.blocks) b.id]};
     final loose = [for (final e in problems.entries) if (!ids.contains(e.key)) e.value];
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [

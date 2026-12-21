@@ -12,10 +12,12 @@ import 'package:ember_engine/editor/history.dart';
 import 'package:ember_engine/editor/hub/project_manifest.dart';
 import 'package:ember_engine/editor/logic/block_tray.dart';
 import 'package:ember_engine/editor/logic/rows_editor.dart';
+import 'package:ember_engine/logic/block_catalog.dart';
 import 'package:ember_engine/logic/rows_model.dart';
 import 'package:ember_engine/scripting/game_values.dart';
 import 'package:ember_engine/scripting/script_library.dart';
 import 'package:ember_engine/subsystems/physics/character_controller2d.dart';
+import 'package:ember_engine/subsystems/two_d/camera2d.dart';
 import 'package:ember_engine/subsystems/two_d/flame_components.dart';
 import 'package:ember_engine/subsystems/two_d/sprite_animator.dart';
 
@@ -269,6 +271,71 @@ void main() {
       expect(cube.hasComponent<SpriteAnimatorComponent>(), isFalse);
       expect(find.textContaining('2D objects'), findsOneWidget);
       await tester.pump(const Duration(seconds: 5));
+    });
+
+    Future<EmberScene> dropOffScreen(WidgetTester tester, String blockId, String where, {bool withCamera = false}) async {
+      tester.view.physicalSize = const Size(1400, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final pipe = plainSprite();
+      final scene = EmberScene(name: 'Pipes')..addEntity(pipe);
+      if (withCamera) {
+        scene.addEntity(EmberEntity(name: 'Cam')
+          ..addComponent(Transform2DComponent(position: Vector2.zero()))
+          ..addComponent(Camera2DComponent()));
+      }
+      engine().loadScene(scene);
+      EditorHistory.instance.attach(engine());
+      EditorHistory.instance.clear();
+      await tester.pumpWidget(Harness(doc: twoRows(), onDoc: (_) {}, target: pipe));
+      await findInTray(tester, blockId == 'event.leaves' ? 'leaves the screen' : 'off the screen');
+      await dragTo(tester, find.byKey(ValueKey('tray-$blockId')), find.byKey(Key(where)));
+      return scene;
+    }
+
+    testWidgets('13. dropping an off-screen block with no camera offers one; accepting adds a Camera 2D in one undo step', (tester) async {
+      final scene = await dropOffScreen(tester, 'cond.offScreen', 'if-r1');
+      expect(find.text('Off-screen blocks need a Camera 2D. Add one?'), findsOneWidget);
+      expect(Camera2DComponent.findIn(scene), isNull, reason: 'nothing changes before the answer');
+      await tester.tap(find.text('Add one'));
+      await tester.pump();
+      final cam = Camera2DComponent.findIn(engine().activeScene)!;
+      expect(cam.entity!.name, 'Camera');
+      expect(cam.entity!.getComponent<Transform2DComponent>()!.position, Vector2(320, 180), reason: 'the middle of the default design area');
+      expect((cam.designWidth, cam.designHeight), (640.0, 360.0));
+      EditorHistory.instance.flush();
+      expect(EditorHistory.instance.undoCount, 1);
+      expect(EditorHistory.instance.undo(), isTrue);
+      expect(Camera2DComponent.findIn(engine().activeScene), isNull);
+      expect(engine().activeScene.findByName('Hero'), isNotNull);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('13. "When it leaves the screen" on a new row offers it too', (tester) async {
+      await dropOffScreen(tester, 'event.leaves', 'new-row');
+      expect(find.text('Off-screen blocks need a Camera 2D. Add one?'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('13. a scene with a camera gets no offer', (tester) async {
+      await dropOffScreen(tester, 'cond.offScreen', 'if-r1', withCamera: true);
+      expect(find.textContaining('need a Camera 2D'), findsNothing);
+    });
+
+    testWidgets('14. the two click events sit side by side in the Events tray with their new labels', (tester) async {
+      tester.view.physicalSize = const Size(600, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: SizedBox(width: 300, height: 1600, child: BlockTray(target: plainSprite())))));
+      await findInTray(tester, 'clicked or tapped');
+      final screen = find.byKey(const ValueKey('tray-event.click')), object = find.byKey(const ValueKey('tray-event.clicked'));
+      expect(find.descendant(of: screen, matching: find.text('When anywhere on the screen is clicked or tapped')), findsOneWidget);
+      expect(find.descendant(of: object, matching: find.text('When this is clicked or tapped')), findsOneWidget);
+      expect(tester.getTopLeft(object).dy - tester.getBottomLeft(screen).dy, inInclusiveRange(0, 8), reason: 'right below it');
+      await findInTray(tester, '');
+      final events = [for (final b in BlockCatalog.instance.friendly) if (b.category == 'Events') b.id];
+      expect(events.indexOf('event.clicked'), events.indexOf('event.click') + 1);
+      expect(events.indexOf('event.leaves'), events.indexOf('event.clicked') + 1);
     });
 
     testWidgets('18. a layout with controls gets no offer', (tester) async {

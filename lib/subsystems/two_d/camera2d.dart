@@ -117,6 +117,13 @@ class Camera2DComponent extends EmberComponent {
   double get viewWidth => designWidth / _zoom;
   double get viewHeight => designHeight / _zoom;
 
+  /// The world area the camera shows, without any shake: [position] ±
+  /// half the view ([viewWidth] × [viewHeight]).
+  Rect viewRect() {
+    final c = position;
+    return Rect.fromCenter(center: Offset(c.x, c.y), width: viewWidth, height: viewHeight);
+  }
+
   /// How this camera maps onto a window of [screen] size.
   CameraView2D viewFor(Size screen) {
     final hasDesign = designWidth > 0 && designHeight > 0;

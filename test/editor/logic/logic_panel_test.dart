@@ -8,6 +8,7 @@ import 'package:ember_engine/core/event_bus.dart';
 import 'package:ember_engine/core/game_script.dart';
 import 'package:ember_engine/core/scene.dart';
 import 'package:ember_engine/core/transform2d.dart';
+import 'package:ember_engine/core/transform3d.dart';
 import 'package:ember_engine/editor/history.dart';
 import 'package:ember_engine/editor/hub/project_manifest.dart';
 import 'package:ember_engine/editor/logic/game_values_dialog.dart';
@@ -301,6 +302,29 @@ void main() {
     engine.selectEntity(hero);
     await tester.pump();
     expect(find.byKey(const Key('chip-problem-b3')), findsNothing, reason: "Coin's problem is not shown on Hero");
+  });
+
+  testWidgets('12. on a 3D object, the click and off-screen blocks are marked "2D only"', (tester) async {
+    final file = LogicFiles.create(p, 'Cube');
+    final d = RowsDoc();
+    d.rows.add(EventRow(id: d.newId('r'), event: BlockUse(id: d.newId('b'), blockId: 'event.clicked'), actions: [
+      BlockUse(id: d.newId('b'), blockId: 'act.sound', args: {'sound': 'coin', 'volume': 1}),
+    ]));
+    LogicFiles.save(p, file, d);
+    final cube = EmberEntity(name: 'Cube')..addComponent(Transform3DComponent());
+    LogicFiles.attach(cube, file);
+    scene.addEntity(cube);
+    engine.selectEntity(cube);
+    await pumpPanel(tester);
+    expect(find.byKey(const Key('chip-problem-b2')), findsOneWidget);
+    expect(find.byKey(const Key('chip-problem-b3')), findsNothing);
+
+    final flat = thing('Flat');
+    LogicFiles.attach(flat, file);
+    scene.addEntity(flat);
+    engine.selectEntity(flat);
+    await tester.pump();
+    expect(find.byKey(const Key('chip-problem-b2')), findsNothing, reason: 'fine on a 2D object');
   });
 
   testWidgets('logic value names cannot be reserved words', (tester) async {

@@ -25,7 +25,7 @@ class Input {
   static void onKeyDown(LogicalKeyboardKey key) => InputManager._singleton.onKeyDown(key);
   static void onKeyUp(LogicalKeyboardKey key) => InputManager._singleton.onKeyUp(key);
   static void onMouseMove(vm.Vector2 pos, vm.Vector2 delta) => InputManager._singleton.onMouseMove(pos, delta);
-  static void onMouseDown(int button) => InputManager._singleton.onMouseDown(button);
+  static void onMouseDown(int button, {bool again = false}) => InputManager._singleton.onMouseDown(button, again: again);
   static void onMouseUp(int button) => InputManager._singleton.onMouseUp(button);
 
   static void bindHardwareKeyboard() => InputManager._singleton.bindHardwareKeyboard();
@@ -203,9 +203,11 @@ class InputManager {
   /// World position where the left button last went down (start of a drag).
   vm.Vector2 dragStart = vm.Vector2.zero();
 
-  void onMouseDown(int button) {
-    if (button == 0 && !_mouseButtons.contains(0)) dragStart = mouseWorldPosition.clone();
-    if (!_mouseButtons.contains(button)) {
+  /// [again]: a new press even though the button is already held (another
+  /// finger on the screen), so it counts as a click this frame.
+  void onMouseDown(int button, {bool again = false}) {
+    if (button == 0 && (again || !_mouseButtons.contains(0))) dragStart = mouseWorldPosition.clone();
+    if (again || !_mouseButtons.contains(button)) {
       _justPressedMouseButtons.add(button);
     }
     _mouseButtons.add(button);

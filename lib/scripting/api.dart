@@ -579,6 +579,12 @@ class _EntityHost extends HostType {
         });
       case 'overlaps':
         return _fn(name, (a) => Combat.bodyOf(e).overlaps(Combat.bodyOf(_entity(a[0], 'other'))));
+      case 'clicked':
+        return _clicked(e);
+      case 'onScreen':
+        return !_offScreen(e, 'any');
+      case 'offScreen':
+        return _fn(name, (a) => _offScreen(e, arg<String>(a, 0, 'side')));
       case 'call':
         return _fn(name, (a) {
           final fn = arg<String>(a, 0, 'function name');
@@ -1509,6 +1515,74 @@ class _GameHost extends HostType {
 }
 
 // ---------------------------------------------------------------------------
+// Clicking objects, and the camera view
+
+/// [t]'s Transform 2D box in the world: what is drawn, not the hitbox.
+Rect _boxOf(Transform2DComponent t) {
+  final min = t.worldPosition - t.anchorOffset;
+  return Rect.fromPoints(Offset(min.x, min.y), Offset(min.x + t.size.x * t.scale.x, min.y + t.size.y * t.scale.y));
+}
+
+/// What the Camera 2D of [e]'s scene shows. Null without one: the view
+/// then follows the editor's pan and zoom, which scripts can't see.
+Rect? _viewOf(EmberEntity e) {
+  final scene = e.scene;
+  final cam = scene == null ? null : Camera2DComponent.findIn(scene);
+  if (cam == null || cam.designWidth <= 0 || cam.designHeight <= 0) return null;
+  return cam.viewRect();
+}
+
+/// `self.offScreen(side)`: the whole box is past that edge of the camera
+/// view. Never true without a Camera 2D, or for an object that isn't 2D.
+bool _offScreen(EmberEntity e, String side) {
+  if (!const {'left', 'right', 'top', 'bottom', 'any'}.contains(side)) {
+    throw ScriptArgumentError('side should be "left", "right", "top", "bottom" or "any", not "$side"');
+  }
+  final t = e.getComponent<Transform2DComponent>();
+  final view = t == null ? null : _viewOf(e);
+  if (t == null || view == null) return false;
+  final b = _boxOf(t);
+  final left = b.right < view.left, right = b.left > view.right, top = b.bottom < view.top, bottom = b.top > view.bottom;
+  return switch (side) {
+    'left' => left,
+    'right' => right,
+    'top' => top,
+    'bottom' => bottom,
+    _ => left || right || top || bottom,
+  };
+}
+
+/// `self.clicked`: the mouse or a finger went down this frame inside [e]'s
+/// box (and inside the camera view), and no other object that checks
+/// `clicked` is drawn on top of it there.
+bool _clicked(EmberEntity e) {
+  final lib = _lib;
+  final now = lib.ticks;
+  lib.clickReaders[e] = now;
+  // Objects that stopped reading (or are gone) are forgotten now and then.
+  if (lib.clickReaders.length > 64) lib.clickReaders.removeWhere((o, tick) => tick < now - 1 || o.scene == null);
+  if (!Input.isMouseButtonJustPressed(0)) return false;
+  final scene = e.scene;
+  final t = e.getComponent<Transform2DComponent>();
+  if (scene == null || t == null || !e.activeInHierarchy) return false;
+  final m = InputManager.instance.mouseWorldPosition;
+  final p = Offset(m.x, m.y);
+  final view = _viewOf(e);
+  if ((view != null && !view.contains(p)) || !_boxOf(t).contains(p)) return false;
+  // On top: a higher layer, or the same layer and later in the scene (as pick()).
+  List<EmberEntity>? order;
+  for (final MapEntry(key: other, value: tick) in lib.clickReaders.entries) {
+    if (identical(other, e) || tick < now - 1 || !identical(other.scene, scene) || !other.activeInHierarchy) continue;
+    final ot = other.getComponent<Transform2DComponent>();
+    if (ot == null || ot.zIndex < t.zIndex || !_boxOf(ot).contains(p)) continue;
+    if (ot.zIndex > t.zIndex) return false;
+    order ??= scene.allEntities;
+    if (order.indexOf(other) > order.indexOf(e)) return false;
+  }
+  return true;
+}
+
+// ---------------------------------------------------------------------------
 // Spawning
 
 /// 2D entities whose box (hitbox, else Transform 2D box) contains a point,
@@ -2007,6 +2081,9 @@ void _registerDocs() {
     ('directionTo(other)', 'Unit vector pointing at another entity or point (Vec3 in 3D).'),
     ('moveToward(target, maxDistance)', 'Steps toward a point; returns true when arrived.'),
     ('overlaps(other)', 'true if the hitboxes touch.'),
+    ('clicked', '2D: true on the frame the mouse or a finger goes down on it (its box, not the hitbox). Something drawn on top that also checks clicked takes the click.'),
+    ('onScreen', '2D: true while any of its box is in the Camera 2D view (always true without a Camera 2D).'),
+    ('offScreen(side)', '2D: true when all of its box is past that edge of the Camera 2D view: "left", "right", "top", "bottom" or "any".'),
     ('interact(range)', 'Talks to / uses the nearest entity within range (opens its Dialogue, sends it onInteract). Returns it or null.'),
     ('call(function, args...)', 'Calls a function in this entity\'s Ember Script, e.g. enemy.call("stun", 2).'),
     ('script', 'This entity\'s Ember Script: read or set its variables (enemy.script.speed = 0).'),

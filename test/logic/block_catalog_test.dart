@@ -60,7 +60,7 @@ void main() {
 
   test('variant blocks: the variant slot is a choice slot with the variants as its choices, default included', () {
     final variantBlocks = BlockCatalog.instance.friendly.where((b) => b.variants != null).map((b) => b.id).toSet();
-    expect(variantBlocks, {'act.platformControls', 'act.moveWithKeys', 'act.dirMove', 'cond.stateIs'});
+    expect(variantBlocks, {'act.platformControls', 'act.moveWithKeys', 'act.dirMove', 'cond.stateIs', 'cond.offScreen'});
     for (final id in variantBlocks) {
       final b = BlockCatalog.instance.byId(id)!;
       final slot = b.slot(b.variantSlot!)!;

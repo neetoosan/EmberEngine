@@ -144,7 +144,9 @@ class _FlameViewportWidgetState extends State<FlameViewportWidget> {
         return;
       }
       _forwardGamePointer(event);
-      Input.onMouseDown(_buttonIndex(event.buttons));
+      // Another finger already on the game: this one is a press of its own.
+      Input.onMouseDown(_buttonIndex(event.buttons), again: _gamePointers.isNotEmpty);
+      _gamePointers.add(event.pointer);
       return;
     }
 
@@ -225,8 +227,14 @@ class _FlameViewportWidgetState extends State<FlameViewportWidget> {
     setState(() {});
   }
 
-  void _handlePointerUp(PointerUpEvent event) {
-    // PointerUp carries the buttons still held, not the released one: release all.
+  /// Fingers (or the mouse) pressed on the running game, by pointer id.
+  final Set<int> _gamePointers = {};
+
+  void _handlePointerUp(PointerEvent event) {
+    // PointerUp carries the buttons still held, not the released one: release
+    // all, once the last finger on the game is lifted.
+    _gamePointers.remove(event.pointer);
+    if (_gamePointers.isNotEmpty) return;
     for (final b in const [0, 1, 2]) {
       Input.onMouseUp(b);
     }
@@ -321,6 +329,7 @@ class _FlameViewportWidgetState extends State<FlameViewportWidget> {
             onPointerMove: _handlePointerMove,
             onPointerHover: _handlePointerHover,
             onPointerUp: _handlePointerUp,
+            onPointerCancel: _handlePointerUp,
             onPointerSignal: _handlePointerSignal,
             // No keyboard focus: Flame would swallow every key (editor shortcuts
             // included). Game input reads the hardware keyboard through Input.

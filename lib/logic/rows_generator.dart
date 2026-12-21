@@ -298,6 +298,18 @@ String _label(BlockDef def, BlockUse use) => def.label
     })
     .replaceAll(RegExp('[\r\n\u2028\u2029]'), ' ');
 
+/// The blocks of [doc] that only work on 2D objects (for a logic on an
+/// object that isn't 2D). Turned-off rows are left out.
+List<GenerationProblem> twoDOnlyProblems(RowsDoc doc, {BlockCatalog? catalog}) {
+  final cat = catalog ?? BlockCatalog.instance;
+  return [
+    for (final row in doc.rows)
+      if (row.enabled)
+        for (final use in row.blocks)
+          if (cat.byId(use.blockId)?.twoDOnly ?? false) GenerationProblem(use.id, 'This block works on 2D objects only.'),
+  ];
+}
+
 typedef _Line = (String text, String? element);
 
 /// [gameValues] are the game values blocks may use, with their types
@@ -563,6 +575,24 @@ GeneratedScript generateRows(RowsDoc doc, {required String logicName, bool trace
         state.add('var $was = null;');
         lines.add(('var $now = $value;', row.id));
         lines.add(('if ($now == $to && $was != $to) {', row.id));
+        body(1);
+        lines.add(('}', row.id));
+        lines.add(('$was = $now;', row.id));
+      case 'event.leaves':
+        // Fires on the frame it goes from on screen to off it (past [side]),
+        // so only after it has been seen.
+        final was = '_wasOn_${row.id}', now = '_on_${row.id}';
+        final String side;
+        try {
+          side = renderSlot(event.slot('side')!, row.event.args['side']);
+        } on SlotRenderError catch (e) {
+          problems.add(GenerationProblem(row.event.id, e.message));
+          continue;
+        }
+        final past = side == 'any side' ? '' : ' && self.offScreen(${emberString(side)})';
+        state.add('var $was = false;');
+        lines.add(('var $now = self.onScreen;', row.id));
+        lines.add(('if ($was && !$now$past) {', row.id));
         body(1);
         lines.add(('}', row.id));
         lines.add(('$was = $now;', row.id));

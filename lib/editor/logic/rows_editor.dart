@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:vector_math/vector_math_64.dart' show Vector2;
 
 import '../../core/component.dart';
 import '../../core/engine_loop.dart';
@@ -9,8 +10,10 @@ import '../../logic/logic_files.dart';
 import '../../logic/logic_trace.dart';
 import '../../logic/rows_model.dart';
 import '../../core/touch_layout.dart';
+import '../../core/transform2d.dart';
 import '../../scripting/game_values.dart';
 import '../../subsystems/physics/character_controller2d.dart';
+import '../../subsystems/two_d/camera2d.dart';
 import '../../subsystems/two_d/flame_components.dart';
 import '../../subsystems/two_d/sprite_animator.dart';
 import '../../subsystems/two_d/top_down_controller.dart';
@@ -144,6 +147,26 @@ class _RowsEditorState extends State<RowsEditor> {
     }
   }
 
+  /// An off-screen block dropped in a scene with no Camera 2D: offers to add
+  /// one (in the middle of the default design area), as one scene undo step.
+  void _offerCamera(String blockId) {
+    if (!offScreenBlocks.contains(blockId) || EmberEngine.instance.playState != PlayState.stopped) return;
+    final scene = widget.target?.scene ?? EmberEngine.instance.activeScene;
+    if (Camera2DComponent.findIn(scene) != null) return;
+    _snack('Off-screen blocks need a Camera 2D. Add one?',
+        action: SnackBarAction(
+          label: 'Add one',
+          onPressed: () {
+            if (Camera2DComponent.findIn(scene) != null) return; // added in the meantime
+            EditorHistory.instance.flush(); // earlier edits stay their own step
+            scene.addEntity(EmberEntity(name: 'Camera')
+              ..addComponent(Transform2DComponent(position: Vector2(320, 180), size: Vector2.zero()))
+              ..addComponent(Camera2DComponent(designWidth: 640, designHeight: 360)));
+            EditorHistory.instance.flush();
+          },
+        ));
+  }
+
   /// The slot values a dropped block starts with. State blocks get the first
   /// game State value (else the first of this logic's) and its first state.
   static Map<String, Object?>? _dropArgs(RowsDoc d, String blockId) {
@@ -188,6 +211,7 @@ class _RowsEditorState extends State<RowsEditor> {
       }
     });
     _offerTouchControls(blockId, first: first, added: _addComponents(blockId));
+    _offerCamera(blockId);
   }
 
   /// Moves the block [blockId] in front of [beforeId] (or to the end of
@@ -228,8 +252,11 @@ class _RowsEditorState extends State<RowsEditor> {
   Widget _newRowTarget() => DragTarget<BlockDragData>(
         key: const Key('new-row'),
         onWillAcceptWithDetails: (d) => _accepts(d.data, BlockKind.event),
-        onAcceptWithDetails: (d) => _edit((doc) => doc.rows.add(EventRow(
-            id: doc.newId('r'), event: BlockUse(id: doc.newId('b'), blockId: d.data.blockId, args: _dropArgs(doc, d.data.blockId))))),
+        onAcceptWithDetails: (d) {
+          _edit((doc) => doc.rows.add(EventRow(
+              id: doc.newId('r'), event: BlockUse(id: doc.newId('b'), blockId: d.data.blockId, args: _dropArgs(doc, d.data.blockId)))));
+          _offerCamera(d.data.blockId);
+        },
         builder: (context, candidates, _) => Container(
           height: 44,
           alignment: Alignment.center,

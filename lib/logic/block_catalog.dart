@@ -139,6 +139,20 @@ const _who = SlotDef('who', SlotType.who, 'self', ['self', 'other']);
 const _stateValue = SlotDef('value', SlotType.stateValue);
 const _stateOption = SlotDef('state', SlotType.stateOption);
 
+/// The off-screen blocks' side, and the code for each (cond.offScreen; the
+/// generator writes "When it leaves the screen" itself).
+const _side = SlotDef('side', SlotType.choice, 'any side', ['any side', 'left', 'right', 'top', 'bottom']);
+const Map<String, String> _offScreenCode = {
+  'any side': '!self.onScreen',
+  'left': 'self.offScreen("left")',
+  'right': 'self.offScreen("right")',
+  'top': 'self.offScreen("top")',
+  'bottom': 'self.offScreen("bottom")',
+};
+
+/// The off-screen blocks: they need a Camera 2D in the scene.
+const Set<String> offScreenBlocks = {'event.leaves', 'cond.offScreen'};
+
 const List<BlockDef> _friendly = [
   // --- Events
   BlockDef(id: 'event.start', kind: BlockKind.event, category: 'Events', icon: '⚡', label: 'When the game starts', code: '', callback: 'onStart()'),
@@ -153,8 +167,17 @@ const List<BlockDef> _friendly = [
       id: 'event.key', kind: BlockKind.event, category: 'Events', icon: '⌨', label: 'When key {key} is pressed',
       code: 'Input.pressed({key})', slots: [SlotDef('key', SlotType.key, 'Space')], callback: 'onUpdate(dt)'),
   BlockDef(
-      id: 'event.click', kind: BlockKind.event, category: 'Events', icon: '👆', label: 'When the screen is clicked or tapped',
+      id: 'event.click', kind: BlockKind.event, category: 'Events', icon: '👆', label: 'When anywhere on the screen is clicked or tapped',
       code: 'Input.click', callback: 'onUpdate(dt)'),
+  BlockDef(
+      id: 'event.clicked', kind: BlockKind.event, category: 'Events', icon: '👆', label: 'When this is clicked or tapped',
+      code: 'self.clicked', callback: 'onUpdate(dt)', twoDOnly: true,
+      help: "Works with a mouse or a finger. For menu buttons, use a UI Button and 'When UI button … is pressed'."),
+  // Written by the generator itself (rows_generator.dart): it remembers whether it was on screen.
+  BlockDef(
+      id: 'event.leaves', kind: BlockKind.event, category: 'Events', icon: '⇱', label: 'When it leaves the screen ({side})', code: '',
+      slots: [_side], callback: 'onUpdate(dt)', twoDOnly: true,
+      help: 'Needs a Camera 2D in the scene.\nRuns once, as it goes out of view, after it has been seen. To clean up objects that may never be seen, use "It is off the screen".'),
   BlockDef(
       id: 'event.actionOrTap', kind: BlockKind.event, category: 'Events', icon: '👆', label: 'When {action} is pressed or the screen is tapped',
       code: 'Input.actionPressed({action}) || Input.click', slots: [SlotDef('action', SlotType.action, 'jump')], callback: 'onUpdate(dt)'),
@@ -194,6 +217,10 @@ const List<BlockDef> _friendly = [
       slots: [_stateValue, SlotDef('is', SlotType.choice, 'is', ['is', 'is not']), _stateOption],
       trayText: '[value] is / is not [state]'),
   BlockDef(
+      id: 'cond.offScreen', kind: BlockKind.condition, category: 'Conditions', icon: '⇱', label: 'It is off the screen ({side})', code: '',
+      variantSlot: 'side', variants: _offScreenCode, slots: [_side], twoDOnly: true,
+      help: 'Needs a Camera 2D in the scene.\nTrue every frame its whole box is out of view: good for removing objects that have gone. To act once as it goes, use "When it leaves the screen".'),
+  BlockDef(
       id: 'cond.chance', kind: BlockKind.condition, category: 'Conditions', icon: '🎲', label: '{percent}% chance',
       code: 'chance({percent} / 100)', slots: [SlotDef('percent', SlotType.number, 50)]),
   BlockDef(
@@ -218,6 +245,9 @@ const List<BlockDef> _friendly = [
       slots: [SlotDef('target', SlotType.valueRef, {'logic': 'score'}), SlotDef('value', SlotType.expression, 0)]),
   BlockDef(
       id: 'act.add', kind: BlockKind.action, category: 'Values', icon: '+', label: 'Add {amount} to {target}', code: '{target} += {amount};',
+      slots: [SlotDef('amount', SlotType.expression, 1), SlotDef('target', SlotType.valueRef, {'logic': 'score'})]),
+  BlockDef(
+      id: 'act.subtract', kind: BlockKind.action, category: 'Values', icon: '−', label: 'Take {amount} from {target}', code: '{target} -= {amount};',
       slots: [SlotDef('amount', SlotType.expression, 1), SlotDef('target', SlotType.valueRef, {'logic': 'score'})]),
   BlockDef(
       id: 'act.addPerSecond', kind: BlockKind.action, category: 'Values', icon: '+', label: 'Change {target} by {amount} per second',
