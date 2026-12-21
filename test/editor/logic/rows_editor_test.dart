@@ -273,12 +273,13 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
     });
 
-    Future<EmberScene> dropOffScreen(WidgetTester tester, String blockId, String where, {bool withCamera = false}) async {
+    Future<EmberScene> dropOffScreen(WidgetTester tester, String blockId, String where, {bool withCamera = false, EmberEntity? extra}) async {
       tester.view.physicalSize = const Size(1400, 1000);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final pipe = plainSprite();
       final scene = EmberScene(name: 'Pipes')..addEntity(pipe);
+      if (extra != null) scene.addEntity(extra);
       if (withCamera) {
         scene.addEntity(EmberEntity(name: 'Cam')
           ..addComponent(Transform2DComponent(position: Vector2.zero()))
@@ -295,7 +296,7 @@ void main() {
 
     testWidgets('13. dropping an off-screen block with no camera offers one; accepting adds a Camera 2D in one undo step', (tester) async {
       final scene = await dropOffScreen(tester, 'cond.offScreen', 'if-r1');
-      expect(find.text('Off-screen blocks need a Camera 2D. Add one?'), findsOneWidget);
+      expect(find.text('Off-screen blocks need a Camera 2D. Add one? The view will stay still.'), findsOneWidget);
       expect(Camera2DComponent.findIn(scene), isNull, reason: 'nothing changes before the answer');
       await tester.tap(find.text('Add one'));
       await tester.pump();
@@ -313,7 +314,28 @@ void main() {
 
     testWidgets('13. "When it leaves the screen" on a new row offers it too', (tester) async {
       await dropOffScreen(tester, 'event.leaves', 'new-row');
-      expect(find.text('Off-screen blocks need a Camera 2D. Add one?'), findsOneWidget);
+      expect(find.text('Off-screen blocks need a Camera 2D. Add one? The view will stay still.'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('I2. with a player character, the added camera follows it, so the view still scrolls on Play', (tester) async {
+      final runner = EmberEntity(name: 'Runner')
+        ..addComponent(Transform2DComponent(position: Vector2(100, 300), size: Vector2(32, 32)))
+        ..addComponent(CharacterController2DComponent());
+      final scene = await dropOffScreen(tester, 'cond.offScreen', 'if-r1', extra: runner);
+      expect(find.text('Off-screen blocks need a Camera 2D. Add one that follows Runner?'), findsOneWidget);
+      await tester.tap(find.text('Add one'));
+      await tester.pump();
+      final cam = Camera2DComponent.findIn(scene)!;
+      expect(cam.followTarget, 'Runner');
+      expect(cam.entity!.getComponent<Transform2DComponent>()!.position, Vector2(100, 300), reason: 'centred on the player');
+      engine().step(); // Play
+      engine().activeScene.findByName('Runner')!.getComponent<Transform2DComponent>()!.position = Vector2(900, 300);
+      for (var i = 0; i < 120; i++) {
+        engine().step();
+      }
+      expect(Camera2DComponent.findIn(engine().activeScene)!.position.x, greaterThan(800), reason: 'the view scrolls with the player');
+      engine().stop();
       await tester.pump(const Duration(seconds: 5));
     });
 

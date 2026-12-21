@@ -573,15 +573,17 @@ class ProjectDoctor {
         for (final use in row.blocks) {
           final def = BlockCatalog.instance.byId(use.blockId);
           if (def == null) continue;
-          if (def.twoDOnly) {
-            for (final o in users.where((o) => !o.components.any((c) => c.$1 == 'Transform 2D'))) {
-              components.add('${where(use.id)}: "${_labelOf(def)}" works on 2D objects only, and ${o.name} (${o.scene}) is not 2D');
-            }
-          }
+          final missing = <Object>{}; // objects already told what this block needs
           for (final need in def.requires) {
             final label = requiredComponents[need]?.$1 ?? need, type = requiredComponents[need]?.$2 ?? need;
             for (final o in users.where((o) => !o.components.any((c) => c.$1 == type))) {
               components.add('${where(use.id)}: "${_labelOf(def)}" needs $label on ${o.name} (${o.scene})');
+              missing.add(o);
+            }
+          }
+          if (def.twoDOnly) {
+            for (final o in users.where((o) => !missing.contains(o) && !o.components.any((c) => c.$1 == 'Transform 2D'))) {
+              components.add('${where(use.id)}: "${_labelOf(def)}" works on 2D objects only, and ${o.name} (${o.scene}) is not 2D');
             }
           }
           for (final slot in def.slots) {
@@ -700,13 +702,19 @@ class ProjectDoctor {
 
   static String _labelOf(BlockDef def) => def.label.replaceAll(RegExp(r'\s*\{\w+\}'), '').trim();
 
-  /// The scenes with an enabled Camera 2D (on an enabled object).
+  /// The scenes with a Camera 2D the game uses for the screen: enabled, on
+  /// an enabled object with a Transform 2D, with a design size.
   static Set<String> _scenesWithCamera(DoctorInput input) {
     final out = <String>{};
     void walk(String scene, Object? raw) {
       if (raw is! Map || raw['enabled'] == false) return;
-      for (final c in (raw['components'] as List?) ?? const []) {
-        if (c is Map && c['type'] == 'Camera 2D' && (c['data'] as Map?)?['enabled'] != false) out.add(scene);
+      final components = (raw['components'] as List?) ?? const [];
+      final has2D = components.any((c) => c is Map && c['type'] == 'Transform 2D');
+      for (final c in components) {
+        if (!has2D || c is! Map || c['type'] != 'Camera 2D') continue;
+        final data = (c['data'] as Map?) ?? const {};
+        final w = data['designWidth'], h = data['designHeight'];
+        if (data['enabled'] != false && (w is! num || w > 0) && (h is! num || h > 0)) out.add(scene);
       }
       for (final child in (raw['children'] as List?) ?? const []) {
         walk(scene, child);

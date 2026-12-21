@@ -203,6 +203,61 @@ void main() {
     });
   });
 
+  group('number targets', () {
+    const values = [
+      GameValue(name: 'name', type: GameValueType.text, initial: 'abc'),
+      GameValue(name: 'alive', type: GameValueType.flag, initial: true),
+      GameValue(name: 'mode', type: GameValueType.text, initial: 'menu', states: ['menu', 'playing']),
+      GameValue(name: 'n', type: GameValueType.number, initial: 5),
+    ];
+
+    test('Add, Take and Change-per-second on a text, flag or state value: "Pick a number value."', () {
+      final doc = RowsDoc()
+        ..values.add(LogicValue(name: 'label', type: GameValueType.text, initial: ''))
+        ..rows.add(EventRow(id: 'r1', event: b('b1', 'event.frame'), actions: [
+          b('b2', 'act.subtract', {'amount': 1, 'target': {'game': 'name'}}),
+          b('b3', 'act.add', {'amount': 1, 'target': {'game': 'alive'}}),
+          b('b4', 'act.addPerSecond', {'amount': 1, 'target': {'game': 'mode'}}),
+          b('b5', 'act.add', {'amount': 1, 'target': {'logic': 'label'}}),
+          b('b6', 'act.subtract', {'amount': 1, 'target': {'game': 'n'}}),
+        ]));
+      final g = generateRows(doc, logicName: 'T', gameValues: values);
+      expect({for (final p in g.problems) p.elementId: p.message}, {
+        'b2': 'Pick a number value.',
+        'b3': 'Pick a number value.',
+        'b4': 'Pick a number value.',
+        'b5': 'Pick a number value.',
+      });
+      expect(numberTargetBlocks, containsAll(['act.add', 'act.subtract', 'act.addPerSecond']));
+    });
+
+    test('"Take 1 from name (text)" is skipped, so a later row still runs', () {
+      registerAllSubsystems();
+      engine.stop();
+      engine.preserveSceneOnModeSwitch = false;
+      engine.setMode(EngineMode.twoD);
+      final doc = RowsDoc()
+        ..rows.addAll([
+          EventRow(id: 'r1', event: b('b1', 'event.frame'), actions: [b('b2', 'act.subtract', {'amount': 1, 'target': {'game': 'name'}})]),
+          EventRow(id: 'r2', event: b('b3', 'event.frame'), actions: [b('b4', 'act.subtract', {'amount': 1, 'target': {'game': 'n'}})]),
+        ]);
+      final g = generateRows(doc, logicName: 'T', gameValues: values);
+      expect(g.problems.map((p) => p.message), ['Pick a number value.']);
+      scripts.loadAll({'T.rows.ember': g.source});
+      engine.loadScene(EmberScene(name: 'S')..addEntity(EmberEntity(name: 'E')..addComponent(ScriptComponent(scriptName: 'T.rows.ember'))));
+      engine.play();
+      engine.pause();
+      scripts.gameData['name'] = 'abc';
+      scripts.gameData['n'] = 5;
+      engine.step();
+      engine.step();
+      expect(scripts.problems.map((p) => '$p'), isEmpty);
+      expect(scripts.gameData['n'], 3);
+      expect(scripts.gameData['name'], 'abc');
+      engine.stop();
+    });
+  });
+
   test('12. on a 3D object the three blocks are a "2D only" problem', () {
     final doc = RowsDoc()
       ..rows.addAll([
@@ -227,7 +282,8 @@ void main() {
             if (i.category == 'Logic') i,
         ];
 
-    EmberProject project({required bool camera, bool cameraEnabled = true, String block = 'cond.offScreen', bool threeD = false}) {
+    EmberProject project(
+        {required bool camera, bool cameraEnabled = true, bool cameraTransform = true, double cameraWidth = 640, String block = 'cond.offScreen', bool threeD = false}) {
       registerAllSubsystems();
       final p = EmberProject(id: 'screen', name: 'Screen');
       final doc = RowsDoc()
@@ -239,9 +295,9 @@ void main() {
       LogicFiles.attach(pipe, 'Pipe.rows');
       final scene = EmberScene(name: 'Level 1')..addEntity(pipe);
       if (camera) {
-        scene.addEntity(EmberEntity(name: 'Camera', enabled: cameraEnabled)
-          ..addComponent(Transform2DComponent(position: Vector2.zero()))
-          ..addComponent(Camera2DComponent()));
+        final cam = EmberEntity(name: 'Camera', enabled: cameraEnabled)..addComponent(Camera2DComponent(designWidth: cameraWidth));
+        if (cameraTransform) cam.addComponent(Transform2DComponent(position: Vector2.zero()));
+        scene.addEntity(cam);
       }
       p.scenes['Level 1'] = scene;
       p.defaultSceneName = 'Level 1';
@@ -268,6 +324,26 @@ void main() {
       expect(components.status, HealthStatus.failed);
       expect(components.details, contains('2D objects only'));
       expect(components.details, contains('Pipe'));
+    });
+
+    test('a camera the game would not use (no Transform 2D, or a 0 design size) still gives the warning', () async {
+      for (final (transform, width) in [(false, 640.0), (true, 0.0)]) {
+        final item = (await logicItems(project(camera: true, cameraTransform: transform, cameraWidth: width))).singleWhere((i) => i.title == 'Logic camera');
+        expect(item.status, HealthStatus.warning, reason: 'transform $transform, width $width');
+      }
+    });
+
+    test('Run and jump on a 3D object: one line, not a 2D-only line too', () async {
+      registerAllSubsystems();
+      final p = EmberProject(id: 'hero', name: 'Hero');
+      LogicFiles.save(p, 'Hero.rows', RowsDoc()..rows.add(EventRow(id: 'r1', event: b('b1', 'event.frame'), actions: [b('b2', 'act.platformControls')])));
+      final hero = EmberEntity(name: 'Hero')..addComponent(Transform3DComponent());
+      LogicFiles.attach(hero, 'Hero.rows');
+      p.scenes['Level 1'] = EmberScene(name: 'Level 1')..addEntity(hero);
+      p.defaultSceneName = 'Level 1';
+      final components = (await logicItems(p)).singleWhere((i) => i.title == 'Logic components');
+      final lines = components.details.split('\n').where((l) => l.contains('Hero.rows row 1')).toList();
+      expect(lines, hasLength(1), reason: components.details);
     });
   });
 }

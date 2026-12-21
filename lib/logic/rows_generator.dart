@@ -383,9 +383,21 @@ GeneratedScript generateRows(RowsDoc doc, {required String logicName, bool trace
     }
   }
 
+  /// Arithmetic blocks ([numberTargetBlocks]): the target is a number value.
+  /// On a text, flag or state value the code would fail every frame.
+  void checkNumberTarget(BlockDef def, BlockUse use) {
+    if (!numberTargetBlocks.contains(def.id)) return;
+    final slot = def.slot('target');
+    if (slot == null) return;
+    final v = use.args['target'] ?? slot.defaultValue;
+    final type = v is Map ? (v['game'] is String ? games[v['game']] : logicValues[v['logic']]) : null;
+    if (type != null && type != GameValueType.number) throw const SlotRenderError('Pick a number value.');
+  }
+
   String render(BlockDef def, BlockUse use, {required bool hasOther}) {
     checkStates(def, use);
     checkStateTexts(def, use);
+    checkNumberTarget(def, use);
     return _fill(def, use, (s, v) => renderSlot(s, v, gameValues: games, logicValues: logicValues, hasOther: hasOther, catalog: cat));
   }
 

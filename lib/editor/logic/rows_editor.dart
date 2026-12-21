@@ -148,20 +148,32 @@ class _RowsEditorState extends State<RowsEditor> {
   }
 
   /// An off-screen block dropped in a scene with no Camera 2D: offers to add
-  /// one (in the middle of the default design area), as one scene undo step.
+  /// one, as one scene undo step. Without a camera the game view follows the
+  /// player character, so with one the new camera follows it too (centred
+  /// on it); otherwise it stays still in the middle of the default design area.
   void _offerCamera(String blockId) {
     if (!offScreenBlocks.contains(blockId) || EmberEngine.instance.playState != PlayState.stopped) return;
     final scene = widget.target?.scene ?? EmberEngine.instance.activeScene;
     if (Camera2DComponent.findIn(scene) != null) return;
-    _snack('Off-screen blocks need a Camera 2D. Add one?',
+    final player = scene.allEntities
+        .where((e) =>
+            e.enabled &&
+            e.hasComponent<Transform2DComponent>() &&
+            (e.hasComponent<CharacterController2DComponent>() || e.hasComponent<TopDownController2DComponent>()))
+        .firstOrNull;
+    _snack(
+        player == null
+            ? 'Off-screen blocks need a Camera 2D. Add one? The view will stay still.'
+            : 'Off-screen blocks need a Camera 2D. Add one that follows ${player.name}?',
         action: SnackBarAction(
           label: 'Add one',
           onPressed: () {
             if (Camera2DComponent.findIn(scene) != null) return; // added in the meantime
             EditorHistory.instance.flush(); // earlier edits stay their own step
+            final at = player?.getComponent<Transform2DComponent>()!.worldPosition.clone() ?? Vector2(320, 180);
             scene.addEntity(EmberEntity(name: 'Camera')
-              ..addComponent(Transform2DComponent(position: Vector2(320, 180), size: Vector2.zero()))
-              ..addComponent(Camera2DComponent(designWidth: 640, designHeight: 360)));
+              ..addComponent(Transform2DComponent(position: at, size: Vector2.zero()))
+              ..addComponent(Camera2DComponent(designWidth: 640, designHeight: 360, followTarget: player?.name ?? '')));
             EditorHistory.instance.flush();
           },
         ));

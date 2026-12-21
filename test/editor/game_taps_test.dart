@@ -124,4 +124,50 @@ void main() {
     expect(hits('Coin'), 1);
     await done(tester);
   });
+
+  testWidgets('a cancelled finger releases the button', (tester) async {
+    await playIn(tester);
+    final finger = await tester.startGesture(const Offset(240, 240), kind: PointerDeviceKind.touch, pointer: 101);
+    engine.step();
+    expect(Input.isMouseButtonPressed(0), isTrue);
+    await finger.cancel();
+    expect(Input.isMouseButtonPressed(0), isFalse);
+    await done(tester);
+  });
+
+  testWidgets('a finger left on the game after Stop does not keep the editor dragging', (tester) async {
+    await playIn(tester);
+    final held = await tester.startGesture(const Offset(100, 100), kind: PointerDeviceKind.touch, pointer: 111);
+    engine.step();
+    engine.stop();
+    await tester.pump(const Duration(milliseconds: 20));
+    // A huge object under every point of the editor view.
+    final floor = EmberEntity(name: 'Floor')..addComponent(Transform2DComponent(position: vm.Vector2(-5000, -5000), size: vm.Vector2(10000, 10000)));
+    engine.activeScene.addEntity(floor);
+    await tester.pump(const Duration(milliseconds: 20));
+    final drag = await tester.startGesture(const Offset(300, 300), pointer: 112);
+    expect(engine.selectedEntity, same(floor));
+    await drag.up();
+    final before = floor.getComponent<Transform2DComponent>()!.position.clone();
+    await held.moveBy(const Offset(60, 0));
+    expect(floor.getComponent<Transform2DComponent>()!.position, before, reason: 'the drag ended with its finger');
+    await held.up();
+    await done(tester);
+  });
+
+  testWidgets('fingers from before Stop do not count in the next Play', (tester) async {
+    await playIn(tester);
+    final held = await tester.startGesture(const Offset(100, 100), kind: PointerDeviceKind.touch, pointer: 121);
+    engine.step();
+    engine.stop();
+    await tester.pump(const Duration(milliseconds: 20));
+    engine.step(); // Play again
+    await tester.pump(const Duration(milliseconds: 20));
+    final tap = await tester.startGesture(const Offset(240, 240), kind: PointerDeviceKind.touch, pointer: 122);
+    engine.step();
+    await tap.up();
+    expect(Input.isMouseButtonPressed(0), isFalse, reason: 'the only finger in this run was lifted');
+    await held.up();
+    await done(tester);
+  });
 }

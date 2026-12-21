@@ -42,6 +42,32 @@ void main() {
     expect(changed!.id, 'b3');
   });
 
+  testWidgets('the value pill of Add offers number values only; Set offers all', (tester) async {
+    GameValues.instance.set([
+      const GameValue(name: 'score', type: GameValueType.number, initial: 0),
+      const GameValue(name: 'name', type: GameValueType.text, initial: ''),
+    ]);
+    const defs = [LogicValue(name: 'left', type: GameValueType.number, initial: 0), LogicValue(name: 'label', type: GameValueType.text, initial: '')];
+    Future<void> open(BlockUse use) async {
+      await tester.pumpWidget(host(BlockChip(
+          use: use, logicFile: 'Coin.rows', readOnly: false, onChanged: (_) {}, logicValues: const ['left', 'label'], logicValueDefs: defs)));
+      await tester.tap(find.text('score'));
+      await tester.pumpAndSettle();
+    }
+
+    await open(addOne());
+    expect(find.text('score (game)'), findsOneWidget);
+    expect(find.text('left'), findsOneWidget);
+    expect(find.text('name (game)'), findsNothing);
+    expect(find.text('label'), findsNothing);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+
+    await open(BlockUse(id: 'b4', blockId: 'act.set', args: {'target': {'game': 'score'}, 'value': 1}));
+    expect(find.text('name (game)'), findsOneWidget);
+    expect(find.text('label'), findsOneWidget);
+  });
+
   testWidgets('an invalid formula shows the mistake and is not applied', (tester) async {
     BlockUse? changed;
     await tester.pumpWidget(host(BlockChip(use: addOne(), logicFile: 'Coin.rows', readOnly: false, onChanged: (u) => changed = u)));

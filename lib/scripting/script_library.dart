@@ -65,6 +65,11 @@ class EmberScripts extends ChangeNotifier {
   /// that checks `clicked` takes clicks from the objects under it.
   final Map<EmberEntity, int> clickReaders = {};
 
+  /// The [ticks] [clickReaders] was last pruned at, and how many times it
+  /// was pruned (for tests).
+  int clickPrunedAt = -1;
+  int clickPrunes = 0;
+
   /// `Game.data`: shared by all scripts and kept across level changes and
   /// restarts (lives, score, inventory). Emptied when Play starts.
   final Map<Object?, Object?> gameData = {};

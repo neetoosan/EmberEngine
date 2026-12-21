@@ -262,9 +262,13 @@ class EmberEngine with ChangeNotifier {
   /// One frame of the running game: physics + scripts on scaled game time,
   /// then tweens, dialogue and UI hotkeys on real time.
   void _gameFrame(double dt) {
-    EmberScripts.instance.ticks++;
     levelTime += dt * timeScale;
-    if (timeScale > 0) _simulate(dt * timeScale);
+    if (timeScale > 0) {
+      // Frames scripts ran in: a paused frame must not make every `clicked`
+      // reader look gone.
+      EmberScripts.instance.ticks++;
+      _simulate(dt * timeScale);
+    }
     EmberTween.update(dt);
     DialogueSystem.instance.update(dt);
     UIRenderer.update(_activeScene);

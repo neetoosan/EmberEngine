@@ -1560,7 +1560,12 @@ bool _clicked(EmberEntity e) {
   final now = lib.ticks;
   lib.clickReaders[e] = now;
   // Objects that stopped reading (or are gone) are forgotten now and then.
-  if (lib.clickReaders.length > 64) lib.clickReaders.removeWhere((o, tick) => tick < now - 1 || o.scene == null);
+  // At most once a frame: pruning on every read would cost readers².
+  if (lib.clickReaders.length > 64 && lib.clickPrunedAt != now) {
+    lib.clickPrunedAt = now;
+    lib.clickPrunes++;
+    lib.clickReaders.removeWhere((o, tick) => tick < now - 1 || o.scene == null);
+  }
   if (!Input.isMouseButtonJustPressed(0)) return false;
   final scene = e.scene;
   final t = e.getComponent<Transform2DComponent>();
@@ -1569,18 +1574,27 @@ bool _clicked(EmberEntity e) {
   final p = Offset(m.x, m.y);
   final view = _viewOf(e);
   if ((view != null && !view.contains(p)) || !_boxOf(t).contains(p)) return false;
-  // On top: a higher layer, or the same layer and later in the scene (as pick()).
+  // On top: drawn in front, in the renderer's order: a higher layer; on the
+  // same layer, if both are y-sorted, the lower bottom edge; else later in the scene.
   List<EmberEntity>? order;
   for (final MapEntry(key: other, value: tick) in lib.clickReaders.entries) {
     if (identical(other, e) || tick < now - 1 || !identical(other.scene, scene) || !other.activeInHierarchy) continue;
     final ot = other.getComponent<Transform2DComponent>();
     if (ot == null || ot.zIndex < t.zIndex || !_boxOf(ot).contains(p)) continue;
     if (ot.zIndex > t.zIndex) return false;
+    if (ot.ySort && t.ySort) {
+      final d = _drawBottom(ot).compareTo(_drawBottom(t));
+      if (d > 0) return false;
+      if (d < 0) continue;
+    }
     order ??= scene.allEntities;
     if (order.indexOf(other) > order.indexOf(e)) return false;
   }
   return true;
 }
+
+/// The bottom edge the renderer y-sorts by (flame_game.dart `_drawOrder`).
+double _drawBottom(Transform2DComponent t) => t.worldPosition.y - t.anchorOffset.y + t.size.y * t.worldScale.y;
 
 // ---------------------------------------------------------------------------
 // Spawning

@@ -153,6 +153,9 @@ const Map<String, String> _offScreenCode = {
 /// The off-screen blocks: they need a Camera 2D in the scene.
 const Set<String> offScreenBlocks = {'event.leaves', 'cond.offScreen'};
 
+/// Blocks that do arithmetic on their 'target' value: it must be a number.
+const Set<String> numberTargetBlocks = {'act.add', 'act.subtract', 'act.addPerSecond'};
+
 const List<BlockDef> _friendly = [
   // --- Events
   BlockDef(id: 'event.start', kind: BlockKind.event, category: 'Events', icon: '⚡', label: 'When the game starts', code: '', callback: 'onStart()'),

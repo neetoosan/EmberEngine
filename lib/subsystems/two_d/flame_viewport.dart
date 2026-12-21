@@ -97,6 +97,8 @@ class _FlameViewportWidgetState extends State<FlameViewportWidget> {
   }
 
   void _onEngineChange() {
+    // Fingers on the game belong to that run; Stop forgets them.
+    if (widget.engine.playState == PlayState.stopped) _gamePointers.clear();
     _frameCameraIfNewScene();
     if (widget.engine.playState == PlayState.playing &&
         Camera2DComponent.findIn(widget.engine.activeScene) == null) {
@@ -234,9 +236,10 @@ class _FlameViewportWidgetState extends State<FlameViewportWidget> {
     // PointerUp carries the buttons still held, not the released one: release
     // all, once the last finger on the game is lifted.
     _gamePointers.remove(event.pointer);
-    if (_gamePointers.isNotEmpty) return;
-    for (final b in const [0, 1, 2]) {
-      Input.onMouseUp(b);
+    if (_gamePointers.isEmpty) {
+      for (final b in const [0, 1, 2]) {
+        Input.onMouseUp(b);
+      }
     }
     _isDraggingEntity = false;
     _isPainting = false;

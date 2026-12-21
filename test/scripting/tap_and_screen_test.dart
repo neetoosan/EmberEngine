@@ -196,6 +196,55 @@ void onUpdate(dt) {
       expect(field(b, 'hits'), 1);
       expect(field(a, 'hits'), 1);
     });
+
+    test('many readers: forgotten readers are pruned at most once a frame', () {
+      final scene = EmberScene(name: 'S')..addEntity(camera());
+      final readers = [for (var i = 0; i < 200; i++) box('B$i', (i % 30) * 10.0, (i ~/ 30) * 10.0, 8, 8, script: 'probe.ember')];
+      for (final r in readers) {
+        scene.addEntity(r);
+      }
+      start(scene);
+      engine.step();
+      final before = scripts.clickPrunes;
+      for (var i = 0; i < 10; i++) {
+        engine.step();
+      }
+      expect(scripts.clickPrunes - before, lessThanOrEqualTo(10), reason: '200 readers, 10 frames');
+      // Readers that are gone are still forgotten.
+      for (final r in readers.skip(100)) {
+        scene.destroyLater(r);
+      }
+      scene.flushDestroyed();
+      engine.step();
+      engine.step();
+      expect(scripts.clickReaders.length, 100);
+    });
+
+    test('a click on the first frame after timeScale 0 goes to the top object only', () {
+      final low = box('Low', 100, 100, 40, 40, z: 0, script: 'probe.ember');
+      final high = box('High', 100, 100, 40, 40, z: 5, script: 'probe.ember');
+      start(EmberScene(name: 'S')..addEntity(camera())..addEntity(low)..addEntity(high));
+      engine.step();
+      engine.timeScale = 0;
+      engine.step();
+      engine.step();
+      engine.timeScale = 1;
+      tapAt(120, 120);
+      expect(field(high, 'hits'), 1);
+      expect(field(low, 'hits'), 0);
+    });
+
+    test('same layer with y-sort: the one drawn in front (lower bottom edge) gets the click', () {
+      final front = box('Front', 100, 120, 40, 40, z: 1, script: 'probe.ember'); // bottom 160
+      final back = box('Back', 110, 100, 40, 40, z: 1, script: 'probe.ember'); // bottom 140, later in the scene
+      for (final e in [front, back]) {
+        e.getComponent<Transform2DComponent>()!.ySort = true;
+      }
+      start(EmberScene(name: 'S')..addEntity(camera())..addEntity(front)..addEntity(back));
+      tapAt(120, 130);
+      expect(field(front, 'hits'), 1);
+      expect(field(back, 'hits'), 0);
+    });
   });
 
   test('7. viewRect is the camera position ± half the view, and shake does not move it', () {

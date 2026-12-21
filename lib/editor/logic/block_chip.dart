@@ -199,9 +199,14 @@ class BlockChip extends StatelessWidget {
         final v = await _menu(context, [for (final l in logicValues) (l, l)]);
         if (v != null) _set(slot, v);
       case SlotType.valueRef:
+        // Add / Take / Change-per-second do arithmetic: number values only.
+        final numbers = slot.name == 'target' && numberTargetBlocks.contains(use.blockId);
+        bool isNumber(GameValueType? t) => !numbers || t == null || t == GameValueType.number;
         final v = await _menu(context, [
-          for (final g in games) ('$g (game)', {'game': g}),
-          for (final l in logicValues) (l, {'logic': l}),
+          for (final g in GameValues.instance.all)
+            if (isNumber(g.type)) ('${g.name} (game)', {'game': g.name}),
+          for (final l in logicValues)
+            if (isNumber(logicValueDefs.where((d) => d.name == l).firstOrNull?.type)) (l, {'logic': l}),
         ]);
         if (v != null) _set(slot, v);
       case SlotType.stateValue:
