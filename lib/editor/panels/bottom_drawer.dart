@@ -264,15 +264,25 @@ class _BottomDrawerState extends State<BottomDrawer>
                             const Text('Console'),
                             if (errorCount > 0) ...[
                               const SizedBox(width: 5),
-                              EmberPillBadge(
-                                label: '$errorCount',
-                                color: EmberTheme.accentRed,
+                              Semantics(
+                                label: '$errorCount errors',
+                                child: ExcludeSemantics(
+                                  child: EmberPillBadge(
+                                    label: '$errorCount',
+                                    color: EmberTheme.accentRed,
+                                  ),
+                                ),
                               ),
                             ] else if (warnCount > 0) ...[
                               const SizedBox(width: 5),
-                              EmberPillBadge(
-                                label: '$warnCount',
-                                color: EmberTheme.accentAmber,
+                              Semantics(
+                                label: '$warnCount warnings',
+                                child: ExcludeSemantics(
+                                  child: EmberPillBadge(
+                                    label: '$warnCount',
+                                    color: EmberTheme.accentAmber,
+                                  ),
+                                ),
                               ),
                             ],
                           ],
@@ -677,22 +687,25 @@ class _BottomDrawerState extends State<BottomDrawer>
               ),
               const SizedBox(width: 4),
               Expanded(
-                child: TextField(
-                  controller: _cmdController,
-                  style: EmberTheme.codeStyle.copyWith(fontSize: 11),
-                  decoration: const InputDecoration(
-                    hintText:
-                        'Enter engine CLI command (e.g. spawn cube, mode 2d, play, help)...',
-                    hintStyle:
-                        TextStyle(fontSize: 10, color: EmberTheme.textMuted),
-                    isDense: true,
-                    filled: false,
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                    contentPadding: EdgeInsets.zero,
+                child: Semantics(
+                  label: 'Engine CLI command',
+                  child: TextField(
+                    controller: _cmdController,
+                    style: EmberTheme.codeStyle.copyWith(fontSize: 11),
+                    decoration: const InputDecoration(
+                      hintText:
+                          'Enter engine CLI command (e.g. spawn cube, mode 2d, play, help)...',
+                      hintStyle:
+                          TextStyle(fontSize: 10, color: EmberTheme.textMuted),
+                      isDense: true,
+                      filled: false,
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                    onSubmitted: _runCommand,
                   ),
-                  onSubmitted: _runCommand,
                 ),
               ),
               Text(
@@ -837,15 +850,20 @@ class _BottomDrawerState extends State<BottomDrawer>
                   style: EmberTheme.mutedStyle,
                 ),
               const SizedBox(width: 6),
-              TextButton.icon(
-                onPressed: hasFolder ? _importAssets : null,
-                icon: const Icon(Icons.file_upload_outlined, size: 13),
-                label: const Text('Import…', style: TextStyle(fontSize: 11)),
-                style: TextButton.styleFrom(
-                  foregroundColor: EmberTheme.textPrimary,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  minimumSize: const Size(0, 24),
+              Tooltip(
+                message: hasFolder
+                    ? 'Import images or sounds'
+                    : 'Save project (Ctrl+S) before importing',
+                child: TextButton.icon(
+                  onPressed: hasFolder ? _importAssets : null,
+                  icon: const Icon(Icons.file_upload_outlined, size: 13),
+                  label: const Text('Import…', style: TextStyle(fontSize: 11)),
+                  style: TextButton.styleFrom(
+                    foregroundColor: EmberTheme.textPrimary,
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    minimumSize: const Size(0, 24),
+                  ),
                 ),
               ),
               const SizedBox(width: 2),
@@ -1224,12 +1242,24 @@ class _RecessedSearchFieldState extends State<_RecessedSearchField> {
               ),
             ),
             if (widget.controller.text.isNotEmpty)
-              GestureDetector(
-                onTap: widget.onClear,
-                child: const Icon(
-                  Icons.close_rounded,
-                  size: 12,
-                  color: EmberTheme.textMuted,
+              Tooltip(
+                message: 'Clear search',
+                excludeFromSemantics: true,
+                child: Semantics(
+                  button: true,
+                  label: 'Clear search',
+                  child: InkWell(
+                    onTap: widget.onClear,
+                    borderRadius: BorderRadius.circular(3),
+                    child: const Padding(
+                      padding: EdgeInsets.all(2),
+                      child: Icon(
+                        Icons.close_rounded,
+                        size: 12,
+                        color: EmberTheme.textMuted,
+                      ),
+                    ),
+                  ),
                 ),
               ),
           ],
@@ -1293,7 +1323,12 @@ class _LogRowState extends State<_LogRow> {
             const SizedBox(width: 7),
             Padding(
               padding: const EdgeInsets.only(top: 1),
-              child: Icon(icon, size: 12, color: iconColor),
+              child: Icon(
+                icon,
+                size: 12,
+                color: iconColor,
+                semanticLabel: log.severity.name.toUpperCase(),
+              ),
             ),
             const SizedBox(width: 7),
             if (log.source != null) ...[

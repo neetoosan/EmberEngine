@@ -38,7 +38,7 @@ class ViewportContainer extends StatelessWidget {
       child: Listener(
         behavior: HitTestBehavior.translucent,
         onPointerDown: (_) {
-          if (isPlaying && MouseLock.wanted && !MouseLock.locked) MouseLock.lock();
+          if (engine.playState == PlayState.playing && MouseLock.wanted && !MouseLock.locked) MouseLock.lock();
         },
         child: Stack(
           fit: StackFit.expand,

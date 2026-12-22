@@ -136,21 +136,27 @@ class EmberToggleSwitch extends StatefulWidget {
 
 class _EmberToggleSwitchState extends State<EmberToggleSwitch> {
   bool _hovered = false;
+  bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
     final enabled = widget.onChanged != null;
     final active = widget.activeColor ?? EmberTheme.accentEmber;
+    final thumbColor = widget.value
+        ? (active.computeLuminance() > 0.45 ? EmberTheme.textDark : Colors.white)
+        : EmberTheme.textSecondary;
     final trackColor = widget.value
         ? active.withValues(alpha: enabled ? 0.9 : 0.45)
         : (_hovered && enabled
             ? EmberTheme.surfaceHover
             : EmberTheme.surfaceInput);
-    final borderColor = widget.value
-        ? active
-        : (_hovered && enabled
-            ? EmberTheme.borderHighlight
-            : EmberTheme.borderMedium);
+    final borderColor = _focused
+        ? EmberTheme.textPrimary
+        : (widget.value
+            ? active
+            : (_hovered && enabled
+                ? EmberTheme.borderHighlight
+                : EmberTheme.borderMedium));
 
     return Semantics(
       toggled: widget.value,
@@ -162,7 +168,7 @@ class _EmberToggleSwitchState extends State<EmberToggleSwitch> {
         onExit: (_) => setState(() => _hovered = false),
         child: FocusableActionDetector(
           enabled: enabled,
-          onShowFocusHighlight: (_) {},
+          onShowFocusHighlight: (v) => setState(() => _focused = v),
           actions: {
             ActivateIntent: CallbackAction<ActivateIntent>(
               onInvoke: (_) {
@@ -183,7 +189,7 @@ class _EmberToggleSwitchState extends State<EmberToggleSwitch> {
               decoration: BoxDecoration(
                 color: trackColor,
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: borderColor, width: 1),
+                border: Border.all(color: borderColor, width: _focused ? 2 : 1),
               ),
               child: AnimatedAlign(
                 duration: const Duration(milliseconds: 140),
@@ -195,9 +201,7 @@ class _EmberToggleSwitchState extends State<EmberToggleSwitch> {
                   width: 10,
                   height: 10,
                   decoration: BoxDecoration(
-                    color: widget.value
-                        ? Colors.white
-                        : EmberTheme.textSecondary,
+                    color: thumbColor,
                     shape: BoxShape.circle,
                   ),
                 ),
@@ -233,6 +237,7 @@ class EmberCheckbox extends StatefulWidget {
 
 class _EmberCheckboxState extends State<EmberCheckbox> {
   bool _hovered = false;
+  bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
@@ -246,39 +251,53 @@ class _EmberCheckboxState extends State<EmberCheckbox> {
         cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
         onEnter: (_) => setState(() => _hovered = true),
         onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: enabled ? () => widget.onChanged!(!widget.value) : null,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 120),
-            width: 15,
-            height: 15,
-            decoration: BoxDecoration(
-              color: widget.value
-                  ? active.withValues(alpha: enabled ? 1.0 : 0.5)
-                  : (_hovered && enabled
-                      ? EmberTheme.surfaceHover
-                      : EmberTheme.surfaceInput),
-              borderRadius: BorderRadius.circular(3),
-              border: Border.all(
-                color: widget.value
-                    ? active
-                    : (_hovered && enabled
-                        ? EmberTheme.borderHighlight
-                        : EmberTheme.textMuted),
-                width: 1,
-              ),
+        child: FocusableActionDetector(
+          enabled: enabled,
+          onShowFocusHighlight: (v) => setState(() => _focused = v),
+          actions: {
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) {
+                widget.onChanged?.call(!widget.value);
+                return null;
+              },
             ),
-            child: widget.value
-                ? const Icon(Icons.check, size: 11, color: EmberTheme.textDark)
-                : null,
+          },
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: enabled ? () => widget.onChanged!(!widget.value) : null,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 120),
+              width: 15,
+              height: 15,
+              decoration: BoxDecoration(
+                color: widget.value
+                    ? active.withValues(alpha: enabled ? 1.0 : 0.5)
+                    : (_hovered && enabled
+                        ? EmberTheme.surfaceHover
+                        : EmberTheme.surfaceInput),
+                borderRadius: BorderRadius.circular(3),
+                border: Border.all(
+                  color: _focused
+                      ? EmberTheme.textPrimary
+                      : (widget.value
+                          ? active
+                          : (_hovered && enabled
+                              ? EmberTheme.borderHighlight
+                              : EmberTheme.textMuted)),
+                  width: _focused ? 1.5 : 1,
+                ),
+              ),
+              child: widget.value
+                  ? const Icon(Icons.check, size: 11, color: EmberTheme.textDark)
+                  : null,
+            ),
           ),
         ),
       ),
     );
 
     if (widget.tooltip != null && widget.tooltip!.isNotEmpty) {
-      box = Tooltip(message: widget.tooltip!, child: box);
+      box = Tooltip(message: widget.tooltip!, excludeFromSemantics: true, child: box);
     }
     return box;
   }
@@ -290,6 +309,7 @@ class EmberIconButton extends StatefulWidget {
   final String tooltip;
   final VoidCallback? onPressed;
   final bool isActive;
+  final bool isToggle;
   final Color? color;
   final Color? activeColor;
   final double size;
@@ -301,6 +321,7 @@ class EmberIconButton extends StatefulWidget {
     required this.tooltip,
     this.onPressed,
     this.isActive = false,
+    this.isToggle = false,
     this.color,
     this.activeColor,
     this.size = 26,
@@ -331,10 +352,11 @@ class _EmberIconButtonState extends State<EmberIconButton> {
 
     return Tooltip(
       message: widget.tooltip,
+      excludeFromSemantics: true,
       child: Semantics(
         button: true,
         enabled: enabled,
-        toggled: widget.isActive,
+        toggled: widget.isToggle ? widget.isActive : null,
         label: widget.tooltip,
         child: MouseRegion(
           cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
@@ -423,6 +445,7 @@ class EmberDropdownPill<T> extends StatefulWidget {
   final Widget? hint;
   final bool isExpanded;
   final double height;
+  final String? semanticLabel;
 
   const EmberDropdownPill({
     super.key,
@@ -432,6 +455,7 @@ class EmberDropdownPill<T> extends StatefulWidget {
     this.hint,
     this.isExpanded = false,
     this.height = 24,
+    this.semanticLabel,
   });
 
   @override
@@ -443,6 +467,26 @@ class _EmberDropdownPillState<T> extends State<EmberDropdownPill<T>> {
 
   @override
   Widget build(BuildContext context) {
+    final dropdown = DropdownButtonHideUnderline(
+      child: DropdownButton<T>(
+        value: widget.value,
+        hint: widget.hint,
+        items: widget.items,
+        onChanged: widget.onChanged,
+        isExpanded: widget.isExpanded,
+        isDense: true,
+        dropdownColor: EmberTheme.surfaceElevated,
+        icon: const Icon(
+          Icons.keyboard_arrow_down_rounded,
+          size: 14,
+          color: EmberTheme.textMuted,
+        ),
+        style: const TextStyle(
+          color: EmberTheme.textPrimary,
+          fontSize: 11,
+        ),
+      ),
+    );
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
@@ -460,26 +504,13 @@ class _EmberDropdownPillState<T> extends State<EmberDropdownPill<T>> {
             width: 1,
           ),
         ),
-        child: DropdownButtonHideUnderline(
-          child: DropdownButton<T>(
-            value: widget.value,
-            hint: widget.hint,
-            items: widget.items,
-            onChanged: widget.onChanged,
-            isExpanded: widget.isExpanded,
-            isDense: true,
-            dropdownColor: EmberTheme.surfaceElevated,
-            icon: const Icon(
-              Icons.keyboard_arrow_down_rounded,
-              size: 14,
-              color: EmberTheme.textMuted,
-            ),
-            style: const TextStyle(
-              color: EmberTheme.textPrimary,
-              fontSize: 11,
-            ),
-          ),
-        ),
+        child: widget.semanticLabel != null
+            ? Semantics(
+                label: widget.semanticLabel,
+                container: true,
+                child: dropdown,
+              )
+            : dropdown,
       ),
     );
   }

@@ -176,7 +176,11 @@ class EditorTopBar extends StatelessWidget {
                       ),
                       borderRadius: BorderRadius.circular(EmberTheme.radiusSm + 1),
                     ),
-                    child: const Icon(Icons.local_fire_department, size: 14, color: Colors.white),
+                    child: Icon(
+                      Icons.local_fire_department,
+                      size: 14,
+                      color: is2D ? EmberTheme.textDark : Colors.white,
+                    ),
                   ),
                   const SizedBox(width: 7),
                   const Text(
@@ -472,6 +476,7 @@ class EditorTopBar extends StatelessWidget {
               icon: Icons.view_sidebar_outlined,
               tooltip: showHierarchy ? 'Hide Hierarchy (Ctrl+B)' : 'Show Hierarchy (Ctrl+B)',
               isActive: showHierarchy,
+              isToggle: true,
               activeColor: accent,
               onPressed: onToggleHierarchy,
               size: 26,
@@ -485,6 +490,7 @@ class EditorTopBar extends StatelessWidget {
                 icon: Icons.view_sidebar_outlined,
                 tooltip: showInspector ? 'Hide Inspector (Ctrl+I)' : 'Show Inspector (Ctrl+I)',
                 isActive: showInspector,
+                isToggle: true,
                 activeColor: accent,
                 onPressed: onToggleInspector,
                 size: 26,
@@ -501,6 +507,7 @@ class EditorTopBar extends StatelessWidget {
             icon: Icons.sports_esports_outlined,
             tooltip: showVirtualJoystick ? 'Hide Touch Controls' : 'Show Virtual Touch Controls',
             isActive: showVirtualJoystick,
+            isToggle: true,
             activeColor: EmberTheme.accentFlame,
             color: EmberTheme.textMuted,
             onPressed: onToggleVirtualJoystick,
@@ -514,8 +521,13 @@ class EditorTopBar extends StatelessWidget {
           const SizedBox(width: 2),
           EmberIconButton(
             icon: engine.powerMode == PowerMode.batterySaver30 ? Icons.battery_saver : Icons.bolt,
-            tooltip: 'Power Mode: ${engine.powerMode.name} (Click to toggle)',
+            tooltip: switch (engine.powerMode) {
+              PowerMode.performance60 => 'Power Mode: Performance (60 FPS) — click to cycle',
+              PowerMode.batterySaver30 => 'Power Mode: Battery Saver (30 FPS) — click to cycle',
+              PowerMode.uncapped => 'Power Mode: Uncapped — click to cycle',
+            },
             isActive: engine.powerMode == PowerMode.batterySaver30,
+            isToggle: false,
             activeColor: EmberTheme.accentAmber,
             color: EmberTheme.accentGreen,
             size: 26,
@@ -640,25 +652,30 @@ class EditorTopBar extends StatelessWidget {
     required Color accentColor,
     required VoidCallback onPressed,
   }) {
-    return InkWell(
-      onTap: onPressed,
-      borderRadius: BorderRadius.circular(EmberTheme.radiusSm - 1),
-      hoverColor: EmberTheme.surfaceHover,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 120),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: isSelected ? accentColor.withValues(alpha: 0.18) : Colors.transparent,
-          borderRadius: BorderRadius.circular(EmberTheme.radiusSm - 1),
-          border: isSelected ? Border.all(color: accentColor.withValues(alpha: 0.8), width: 1) : null,
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 10.5,
-            fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-            color: isSelected ? accentColor : EmberTheme.textSecondary,
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      inMutuallyExclusiveGroup: true,
+      child: InkWell(
+        onTap: onPressed,
+        borderRadius: BorderRadius.circular(EmberTheme.radiusSm - 1),
+        hoverColor: EmberTheme.surfaceHover,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: isSelected ? accentColor.withValues(alpha: 0.18) : Colors.transparent,
+            borderRadius: BorderRadius.circular(EmberTheme.radiusSm - 1),
+            border: isSelected ? Border.all(color: accentColor.withValues(alpha: 0.8), width: 1) : null,
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 10.5,
+              fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+              color: isSelected ? accentColor : EmberTheme.textSecondary,
+            ),
           ),
         ),
       ),
@@ -669,31 +686,38 @@ class EditorTopBar extends StatelessWidget {
     final isSelected = engine.activeGizmo == gizmo;
     return Tooltip(
       message: tooltip,
-      child: InkWell(
-        onTap: () => engine.setGizmo(gizmo),
-        borderRadius: BorderRadius.circular(EmberTheme.radiusSm - 1),
-        hoverColor: EmberTheme.surfaceHover,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 120),
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-          decoration: BoxDecoration(
-            color: isSelected ? accent : Colors.transparent,
-            borderRadius: BorderRadius.circular(EmberTheme.radiusSm - 1),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 12, color: isSelected ? Colors.white : EmberTheme.textSecondary),
-              const SizedBox(width: 3),
-              Text(
-                keyLabel,
-                style: EmberTheme.monoSmallStyle.copyWith(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w700,
-                  color: isSelected ? Colors.white : EmberTheme.textMuted,
+      excludeFromSemantics: true,
+      child: Semantics(
+        button: true,
+        selected: isSelected,
+        inMutuallyExclusiveGroup: true,
+        label: tooltip,
+        child: InkWell(
+          onTap: () => engine.setGizmo(gizmo),
+          borderRadius: BorderRadius.circular(EmberTheme.radiusSm - 1),
+          hoverColor: EmberTheme.surfaceHover,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 120),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+            decoration: BoxDecoration(
+              color: isSelected ? EmberTheme.accentEmberFill : Colors.transparent,
+              borderRadius: BorderRadius.circular(EmberTheme.radiusSm - 1),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 12, color: isSelected ? Colors.white : EmberTheme.textSecondary),
+                const SizedBox(width: 3),
+                Text(
+                  keyLabel,
+                  style: EmberTheme.monoSmallStyle.copyWith(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    color: isSelected ? Colors.white : EmberTheme.textMuted,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

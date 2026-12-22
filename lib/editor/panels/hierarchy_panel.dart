@@ -277,7 +277,10 @@ class _HierarchyPanelState extends State<HierarchyPanel> {
                   color: EmberTheme.textSecondary,
                 ),
                 const SizedBox(width: 6),
-                const Text('Hierarchy', style: EmberTheme.panelTitleStyle),
+                Semantics(
+                  header: true,
+                  child: const Text('Hierarchy', style: EmberTheme.panelTitleStyle),
+                ),
                 const SizedBox(width: 6),
                 EmberPillBadge(
                   label: badgeLabel,
@@ -325,25 +328,28 @@ class _HierarchyPanelState extends State<HierarchyPanel> {
                 ),
                 const SizedBox(width: 6),
                 Expanded(
-                  child: TextField(
-                    controller: _searchController,
-                    focusNode: _searchFocusNode,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: EmberTheme.textPrimary,
+                  child: Semantics(
+                    label: 'Filter entities',
+                    child: TextField(
+                      controller: _searchController,
+                      focusNode: _searchFocusNode,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: EmberTheme.textPrimary,
+                      ),
+                      decoration: const InputDecoration(
+                        hintText: 'Filter entities...',
+                        hintStyle: TextStyle(fontSize: 11, color: EmberTheme.textMuted),
+                        isDense: true,
+                        filled: false,
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        contentPadding: EdgeInsets.zero,
+                      ),
+                      onChanged: (val) =>
+                          setState(() => _searchFilter = val.toLowerCase()),
                     ),
-                    decoration: const InputDecoration(
-                      hintText: 'Filter entities...',
-                      hintStyle: TextStyle(fontSize: 11, color: EmberTheme.textMuted),
-                      isDense: true,
-                      filled: false,
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      contentPadding: EdgeInsets.zero,
-                    ),
-                    onChanged: (val) =>
-                        setState(() => _searchFilter = val.toLowerCase()),
                   ),
                 ),
                 if (_searchFilter.isNotEmpty)
@@ -851,169 +857,175 @@ class _HierarchyRowState extends State<_HierarchyRow> {
         ? widget.accentColor.withValues(alpha: 0.16)
         : (_hovered ? EmberTheme.surfaceHover : Colors.transparent);
 
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.isRenaming
-            ? null
-            : () {
-                final now = DateTime.now();
-                final last = _lastTapTime;
-                widget.onSelect();
-                if (last != null &&
-                    now.difference(last) <= const Duration(milliseconds: 350)) {
-                  _lastTapTime = null;
-                  widget.onStartRename();
-                } else {
-                  _lastTapTime = now;
-                }
-              },
-        onSecondaryTapUp: (details) => widget.onContextMenu(details.globalPosition),
-        child: Container(
-          height: 26,
-          padding: const EdgeInsets.only(right: 4),
-          decoration: BoxDecoration(
-            color: bgColor,
-            border: widget.isSelected
-                ? Border(left: BorderSide(color: widget.accentColor, width: 2))
-                : const Border(left: BorderSide(color: Colors.transparent, width: 2)),
-          ),
-          child: Row(
-            children: [
-              const SizedBox(width: 6),
+    return Semantics(
+      label: entity.name,
+      selected: widget.isSelected,
+      expanded: widget.hasChildren ? !widget.isCollapsed : null,
+      enabled: entity.enabled,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.isRenaming
+              ? null
+              : () {
+                  final now = DateTime.now();
+                  final last = _lastTapTime;
+                  widget.onSelect();
+                  if (last != null &&
+                      now.difference(last) <= const Duration(milliseconds: 350)) {
+                    _lastTapTime = null;
+                    widget.onStartRename();
+                  } else {
+                    _lastTapTime = now;
+                  }
+                },
+          onSecondaryTapUp: (details) => widget.onContextMenu(details.globalPosition),
+          child: Container(
+            height: 26,
+            padding: const EdgeInsets.only(right: 4),
+            decoration: BoxDecoration(
+              color: bgColor,
+              border: widget.isSelected
+                  ? Border(left: BorderSide(color: widget.accentColor, width: 2))
+                  : const Border(left: BorderSide(color: Colors.transparent, width: 2)),
+            ),
+            child: Row(
+              children: [
+                const SizedBox(width: 6),
 
-              // 1px vertical indent guides for nested children
-              for (int i = 0; i < widget.depth; i++)
-                SizedBox(
-                  width: 14,
-                  height: 26,
-                  child: Align(
-                    alignment: Alignment.center,
-                    child: Container(
-                      width: 1,
-                      height: 26,
-                      color: EmberTheme.borderSubtle,
-                    ),
-                  ),
-                ),
-
-              // Expand / Collapse toggle for parents
-              if (widget.hasChildren)
-                GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: widget.onToggleCollapse,
-                  child: SizedBox(
-                    width: 16,
+                // 1px vertical indent guides for nested children
+                for (int i = 0; i < widget.depth; i++)
+                  SizedBox(
+                    width: 14,
                     height: 26,
-                    child: Icon(
-                      widget.isCollapsed
-                          ? Icons.arrow_right_rounded
-                          : Icons.arrow_drop_down_rounded,
-                      size: 16,
-                      color: _hovered
-                          ? EmberTheme.textPrimary
-                          : EmberTheme.textMuted,
+                    child: Align(
+                      alignment: Alignment.center,
+                      child: Container(
+                        width: 1,
+                        height: 26,
+                        color: EmberTheme.borderSubtle,
+                      ),
                     ),
                   ),
-                )
-              else
-                const SizedBox(width: 16),
 
-              // Entity Icon
-              Icon(
-                widget.icon,
-                size: 13,
-                color: widget.isSelected
-                    ? widget.accentColor
-                    : (entity.enabled
-                        ? EmberTheme.textSecondary
-                        : EmberTheme.textMuted),
-              ),
-              const SizedBox(width: 6),
-
-              // Entity Name or Inline Rename Field
-              Expanded(
-                child: widget.isRenaming && _renameController != null
-                    ? Container(
-                        height: 20,
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                        decoration: BoxDecoration(
-                          color: EmberTheme.surfaceInput,
-                          borderRadius: BorderRadius.circular(3),
-                          border: Border.all(color: widget.accentColor),
-                        ),
-                        alignment: Alignment.centerLeft,
-                        child: TextField(
-                          controller: _renameController,
-                          focusNode: _renameFocusNode,
-                          style: const TextStyle(
-                            fontSize: 11,
-                            color: EmberTheme.textPrimary,
-                          ),
-                          decoration: const InputDecoration(
-                            isDense: true,
-                            filled: false,
-                            border: InputBorder.none,
-                            enabledBorder: InputBorder.none,
-                            focusedBorder: InputBorder.none,
-                            contentPadding: EdgeInsets.zero,
-                          ),
-                          onSubmitted: (_) => _commitRename(),
-                        ),
-                      )
-                    : Text(
-                        entity.name,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: widget.isSelected
-                              ? FontWeight.w600
-                              : FontWeight.normal,
-                          color: entity.enabled
-                              ? EmberTheme.textPrimary
-                              : EmberTheme.textMuted,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                // Expand / Collapse toggle for parents
+                if (widget.hasChildren)
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: widget.onToggleCollapse,
+                    child: SizedBox(
+                      width: 16,
+                      height: 26,
+                      child: Icon(
+                        widget.isCollapsed
+                            ? Icons.arrow_right_rounded
+                            : Icons.arrow_drop_down_rounded,
+                        size: 16,
+                        color: _hovered
+                            ? EmberTheme.textPrimary
+                            : EmberTheme.textMuted,
                       ),
-              ),
+                    ),
+                  )
+                else
+                  const SizedBox(width: 16),
 
-              // Inline Visibility Toggle (always visible when disabled)
-              if (showEye)
-                _RowActionIcon(
-                  icon: entity.enabled
-                      ? Icons.visibility_outlined
-                      : Icons.visibility_off_outlined,
-                  tooltip: entity.enabled ? 'Hide entity' : 'Show entity',
-                  color: entity.enabled
-                      ? EmberTheme.textMuted
-                      : EmberTheme.accentRed,
-                  hoverColor: entity.enabled
-                      ? EmberTheme.textPrimary
-                      : EmberTheme.accentRed,
-                  onTap: widget.onToggleVisible,
+                // Entity Icon
+                Icon(
+                  widget.icon,
+                  size: 13,
+                  color: widget.isSelected
+                      ? widget.accentColor
+                      : (entity.enabled
+                          ? EmberTheme.textSecondary
+                          : EmberTheme.textMuted),
+                ),
+                const SizedBox(width: 6),
+
+                // Entity Name or Inline Rename Field
+                Expanded(
+                  child: widget.isRenaming && _renameController != null
+                      ? Container(
+                          height: 20,
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          decoration: BoxDecoration(
+                            color: EmberTheme.surfaceInput,
+                            borderRadius: BorderRadius.circular(3),
+                            border: Border.all(color: widget.accentColor),
+                          ),
+                          alignment: Alignment.centerLeft,
+                          child: TextField(
+                            controller: _renameController,
+                            focusNode: _renameFocusNode,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: EmberTheme.textPrimary,
+                            ),
+                            decoration: const InputDecoration(
+                              isDense: true,
+                              filled: false,
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              contentPadding: EdgeInsets.zero,
+                            ),
+                            onSubmitted: (_) => _commitRename(),
+                          ),
+                        )
+                      : Text(
+                          entity.name,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: widget.isSelected
+                                ? FontWeight.w600
+                                : FontWeight.normal,
+                            color: entity.enabled
+                                ? EmberTheme.textPrimary
+                                : EmberTheme.textMuted,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                 ),
 
-              // Duplicate & Delete revealed on hover or selection
-              if (showActions) ...[
-                _RowActionIcon(
-                  icon: Icons.copy_outlined,
-                  tooltip: 'Duplicate entity',
-                  color: EmberTheme.textMuted,
-                  hoverColor: EmberTheme.textPrimary,
-                  onTap: widget.onDuplicate,
-                ),
-                _RowActionIcon(
-                  icon: Icons.delete_outline_rounded,
-                  tooltip: 'Delete entity',
-                  color: EmberTheme.textMuted,
-                  hoverColor: EmberTheme.accentRed,
-                  onTap: widget.onDelete,
-                ),
+                // Inline Visibility Toggle (always visible when disabled)
+                if (showEye)
+                  _RowActionIcon(
+                    icon: entity.enabled
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                    tooltip: entity.enabled ? 'Hide entity' : 'Show entity',
+                    color: entity.enabled
+                        ? EmberTheme.textMuted
+                        : EmberTheme.accentRed,
+                    hoverColor: entity.enabled
+                        ? EmberTheme.textPrimary
+                        : EmberTheme.accentRed,
+                    onTap: widget.onToggleVisible,
+                  ),
+
+                // Duplicate & Delete revealed on hover or selection
+                if (showActions) ...[
+                  _RowActionIcon(
+                    icon: Icons.copy_outlined,
+                    tooltip: 'Duplicate entity',
+                    color: EmberTheme.textMuted,
+                    hoverColor: EmberTheme.textPrimary,
+                    onTap: widget.onDuplicate,
+                  ),
+                  _RowActionIcon(
+                    icon: Icons.delete_outline_rounded,
+                    tooltip: 'Delete entity',
+                    color: EmberTheme.textMuted,
+                    hoverColor: EmberTheme.accentRed,
+                    onTap: widget.onDelete,
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),
@@ -1047,27 +1059,32 @@ class _RowActionIconState extends State<_RowActionIcon> {
   Widget build(BuildContext context) {
     return Tooltip(
       message: widget.tooltip,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onTap,
-          child: Container(
-            width: 18,
-            height: 18,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: _hovered
-                  ? widget.hoverColor.withValues(alpha: 0.14)
-                  : Colors.transparent,
-              borderRadius: BorderRadius.circular(3),
-            ),
-            child: Icon(
-              widget.icon,
-              size: 12.5,
-              color: _hovered ? widget.hoverColor : widget.color,
+      excludeFromSemantics: true,
+      child: Semantics(
+        button: true,
+        label: widget.tooltip,
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() => _hovered = false),
+          child: InkWell(
+            onTap: widget.onTap,
+            borderRadius: BorderRadius.circular(3),
+            child: Container(
+              width: 18,
+              height: 18,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: _hovered
+                    ? widget.hoverColor.withValues(alpha: 0.14)
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(3),
+              ),
+              child: Icon(
+                widget.icon,
+                size: 12.5,
+                color: _hovered ? widget.hoverColor : widget.color,
+              ),
             ),
           ),
         ),

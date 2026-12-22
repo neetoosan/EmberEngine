@@ -107,7 +107,7 @@ class _ProjectLauncherScreenState extends State<ProjectLauncherScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message, style: const TextStyle(color: EmberTheme.textPrimary)),
-        backgroundColor: EmberTheme.accentRed,
+        backgroundColor: EmberTheme.accentRedFill,
       ),
     );
   }
@@ -416,14 +416,17 @@ class _ProjectLauncherScreenState extends State<ProjectLauncherScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  _getTitleForTab(),
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: EmberTheme.textPrimary,
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.2,
+                Semantics(
+                  header: true,
+                  child: Text(
+                    _getTitleForTab(),
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: EmberTheme.textPrimary,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.2,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 2),
@@ -450,6 +453,7 @@ class _ProjectLauncherScreenState extends State<ProjectLauncherScreen> {
                   prefixIcon: const Icon(Icons.search_rounded, size: 15, color: EmberTheme.textMuted),
                   suffixIcon: _searchQuery.isNotEmpty
                       ? IconButton(
+                          tooltip: 'Clear search',
                           padding: EdgeInsets.zero,
                           icon: const Icon(Icons.clear_rounded, size: 14, color: EmberTheme.textSecondary),
                           onPressed: () {
@@ -871,38 +875,42 @@ class _SidebarNavItemState extends State<_SidebarNavItem> {
         ? EmberTheme.textPrimary
         : (_hovered ? EmberTheme.textPrimary : EmberTheme.textSecondary);
 
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 110),
-          margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
-          decoration: BoxDecoration(
-            color: bg,
-            borderRadius: BorderRadius.circular(EmberTheme.radiusMd),
-            border: Border.all(color: borderColor),
-          ),
-          child: Row(
-            children: [
-              Icon(widget.icon, size: 17, color: iconColor),
-              const SizedBox(width: 11),
-              Expanded(
-                child: Text(
-                  widget.label,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: textColor,
-                    fontSize: 12.5,
-                    fontWeight: widget.isSelected ? FontWeight.w600 : FontWeight.w500,
+    return Semantics(
+      button: true,
+      selected: widget.isSelected,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 110),
+            margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+            decoration: BoxDecoration(
+              color: bg,
+              borderRadius: BorderRadius.circular(EmberTheme.radiusMd),
+              border: Border.all(color: borderColor),
+            ),
+            child: Row(
+              children: [
+                Icon(widget.icon, size: 17, color: iconColor),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Text(
+                    widget.label,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: textColor,
+                      fontSize: 12.5,
+                      fontWeight: widget.isSelected ? FontWeight.w600 : FontWeight.w500,
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -942,27 +950,31 @@ class _PipelineFilterChipState extends State<_PipelineFilterChip> {
         ? widget.accentColor
         : (_hovered ? EmberTheme.textPrimary : EmberTheme.textSecondary);
 
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 110),
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
-          decoration: BoxDecoration(
-            color: bg,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: borderColor),
-          ),
-          child: Text(
-            widget.label,
-            style: TextStyle(
-              color: fg,
-              fontSize: 11,
-              fontWeight: widget.isSelected ? FontWeight.w600 : FontWeight.w500,
+    return Semantics(
+      button: true,
+      selected: widget.isSelected,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 110),
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+            decoration: BoxDecoration(
+              color: bg,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: borderColor),
+            ),
+            child: Text(
+              widget.label,
+              style: TextStyle(
+                color: fg,
+                fontSize: 11,
+                fontWeight: widget.isSelected ? FontWeight.w600 : FontWeight.w500,
+              ),
             ),
           ),
         ),

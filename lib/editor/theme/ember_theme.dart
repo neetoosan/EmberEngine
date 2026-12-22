@@ -28,9 +28,11 @@ class EmberTheme {
   // Accent Colors
   static const Color accentFlame = Color(0xFF00F5D4); // 2D Flame Teal
   static const Color accentEmber = Color(0xFF6366F1); // 3D Ember Indigo
+  static const Color accentEmberFill = Color(0xFF4F46E5); // High-contrast button fill for white text
   static const Color accentAmber = Color(0xFFF59E0B);
   static const Color accentGreen = Color(0xFF22C55E);
   static const Color accentRed = Color(0xFFEF4444);
+  static const Color accentRedFill = Color(0xFFB91C1C); // High-contrast error SnackBar/badge fill
   static const Color accentBlue = Color(0xFF3B82F6);
 
   // Simulation Mode Tints
@@ -40,7 +42,7 @@ class EmberTheme {
   // Text Colors
   static const Color textPrimary = Color(0xFFE2E8F0);
   static const Color textSecondary = Color(0xFF94A3B8);
-  static const Color textMuted = Color(0xFF64748B);
+  static const Color textMuted = Color(0xFF8596AC);
   static const Color textDark = Color(0xFF121316);
 
   // Radii
@@ -188,7 +190,7 @@ class EmberTheme {
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
-          backgroundColor: accentEmber,
+          backgroundColor: accentEmberFill,
           foregroundColor: Colors.white,
           elevation: 0,
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
@@ -200,7 +202,7 @@ class EmberTheme {
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          backgroundColor: accentEmber,
+          backgroundColor: accentEmberFill,
           foregroundColor: Colors.white,
           elevation: 0,
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),

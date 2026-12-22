@@ -198,23 +198,26 @@ class _InspectorPanelState extends State<InspectorPanel> {
                         borderRadius: BorderRadius.circular(EmberTheme.radiusSm),
                         border: Border.all(color: EmberTheme.borderSubtle),
                       ),
-                      child: TextFormField(
-                        key: ValueKey('entity-name-${entity.id}'),
-                        initialValue: entity.name,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: EmberTheme.textPrimary,
+                      child: Semantics(
+                        label: 'Entity name',
+                        child: TextFormField(
+                          key: ValueKey('entity-name-${entity.id}'),
+                          initialValue: entity.name,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: EmberTheme.textPrimary,
+                          ),
+                          decoration: const InputDecoration(
+                            isDense: true,
+                            filled: false,
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            contentPadding: EdgeInsets.symmetric(vertical: 5),
+                          ),
+                          onChanged: (val) => entity.name = val,
                         ),
-                        decoration: const InputDecoration(
-                          isDense: true,
-                          filled: false,
-                          border: InputBorder.none,
-                          enabledBorder: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                          contentPadding: EdgeInsets.symmetric(vertical: 5),
-                        ),
-                        onChanged: (val) => entity.name = val,
                       ),
                     ),
                   ),
@@ -227,18 +230,21 @@ class _InspectorPanelState extends State<InspectorPanel> {
                 children: [
                   const Text('Layer:', style: EmberTheme.mutedStyle),
                   const SizedBox(width: 8),
-                  EmberDropdownPill<int>(
-                    value: entity.layer.clamp(0, 7),
-                    items: [
-                      for (int i = 0; i < 8; i++)
-                        DropdownMenuItem<int>(
-                          value: i,
-                          child: Text(_layerLabel(i)),
-                        ),
-                    ],
-                    onChanged: (val) {
-                      if (val != null) setState(() => entity.layer = val);
-                    },
+                  Flexible(
+                    child: EmberDropdownPill<int>(
+                      semanticLabel: 'Layer',
+                      value: entity.layer.clamp(0, 7),
+                      items: [
+                        for (int i = 0; i < 8; i++)
+                          DropdownMenuItem<int>(
+                            value: i,
+                            child: Text(_layerLabel(i)),
+                          ),
+                      ],
+                      onChanged: (val) {
+                        if (val != null) setState(() => entity.layer = val);
+                      },
+                    ),
                   ),
                 ],
               ),
@@ -596,19 +602,26 @@ class _InspectorPanelState extends State<InspectorPanel> {
         children: [
           Row(
             children: [
-              const Text(
-                'Primitive:',
-                style: TextStyle(fontSize: 11, color: EmberTheme.textSecondary),
+              const Flexible(
+                child: Text(
+                  'Primitive:',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11, color: EmberTheme.textSecondary),
+                ),
               ),
-              const Spacer(),
-              EmberDropdownPill<MeshPrimitiveType>(
-                value: mr.primitiveType,
-                items: MeshPrimitiveType.values
-                    .map((p) => DropdownMenuItem(value: p, child: Text(p.name)))
-                    .toList(),
-                onChanged: (val) {
-                  if (val != null) setState(() => mr.primitiveType = val);
-                },
+              const SizedBox(width: 8),
+              Expanded(
+                child: EmberDropdownPill<MeshPrimitiveType>(
+                  isExpanded: true,
+                  semanticLabel: 'Primitive',
+                  value: mr.primitiveType,
+                  items: MeshPrimitiveType.values
+                      .map((p) => DropdownMenuItem(value: p, child: Text(p.name, overflow: TextOverflow.ellipsis)))
+                      .toList(),
+                  onChanged: (val) {
+                    if (val != null) setState(() => mr.primitiveType = val);
+                  },
+                ),
               ),
             ],
           ),
@@ -845,19 +858,26 @@ class _InspectorPanelState extends State<InspectorPanel> {
         children: [
           Row(
             children: [
-              const Text(
-                'Type:',
-                style: TextStyle(fontSize: 11, color: EmberTheme.textSecondary),
+              const Flexible(
+                child: Text(
+                  'Type:',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11, color: EmberTheme.textSecondary),
+                ),
               ),
-              const Spacer(),
-              EmberDropdownPill<LightType>(
-                value: light.type,
-                items: LightType.values
-                    .map((l) => DropdownMenuItem(value: l, child: Text(l.name)))
-                    .toList(),
-                onChanged: (val) {
-                  if (val != null) setState(() => light.type = val);
-                },
+              const SizedBox(width: 8),
+              Expanded(
+                child: EmberDropdownPill<LightType>(
+                  isExpanded: true,
+                  semanticLabel: 'Light type',
+                  value: light.type,
+                  items: LightType.values
+                      .map((l) => DropdownMenuItem(value: l, child: Text(l.name, overflow: TextOverflow.ellipsis)))
+                      .toList(),
+                  onChanged: (val) {
+                    if (val != null) setState(() => light.type = val);
+                  },
+                ),
               ),
             ],
           ),
@@ -942,19 +962,26 @@ class _InspectorPanelState extends State<InspectorPanel> {
         children: [
           Row(
             children: [
-              const Text(
-                'Shape:',
-                style: TextStyle(fontSize: 11, color: EmberTheme.textSecondary),
+              const Flexible(
+                child: Text(
+                  'Shape:',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11, color: EmberTheme.textSecondary),
+                ),
               ),
-              const Spacer(),
-              EmberDropdownPill<Hitbox2DShape>(
-                value: hitbox.shape,
-                items: Hitbox2DShape.values
-                    .map((s) => DropdownMenuItem(value: s, child: Text(s.name)))
-                    .toList(),
-                onChanged: (val) {
-                  if (val != null) setState(() => hitbox.shape = val);
-                },
+              const SizedBox(width: 8),
+              Expanded(
+                child: EmberDropdownPill<Hitbox2DShape>(
+                  isExpanded: true,
+                  semanticLabel: 'Hitbox shape',
+                  value: hitbox.shape,
+                  items: Hitbox2DShape.values
+                      .map((s) => DropdownMenuItem(value: s, child: Text(s.name, overflow: TextOverflow.ellipsis)))
+                      .toList(),
+                  onChanged: (val) {
+                    if (val != null) setState(() => hitbox.shape = val);
+                  },
+                ),
               ),
             ],
           ),
@@ -1122,24 +1149,31 @@ class _InspectorPanelState extends State<InspectorPanel> {
         children: [
           Row(
             children: [
-              const Text(
-                'Shape:',
-                style: TextStyle(fontSize: 11, color: EmberTheme.textMuted),
+              const Flexible(
+                child: Text(
+                  'Shape:',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11, color: EmberTheme.textMuted),
+                ),
               ),
-              const Spacer(),
-              EmberDropdownPill<Collider3DType>(
-                value: col.type,
-                items: Collider3DType.values
-                    .map(
-                      (s) => DropdownMenuItem(
-                        value: s,
-                        child: Text(s.name.toUpperCase()),
-                      ),
-                    )
-                    .toList(),
-                onChanged: (val) {
-                  if (val != null) setState(() => col.type = val);
-                },
+              const SizedBox(width: 8),
+              Expanded(
+                child: EmberDropdownPill<Collider3DType>(
+                  isExpanded: true,
+                  semanticLabel: 'Collider shape',
+                  value: col.type,
+                  items: Collider3DType.values
+                      .map(
+                        (s) => DropdownMenuItem(
+                          value: s,
+                          child: Text(s.name.toUpperCase(), overflow: TextOverflow.ellipsis),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (val) {
+                    if (val != null) setState(() => col.type = val);
+                  },
+                ),
               ),
             ],
           ),
@@ -1382,21 +1416,28 @@ class _InspectorPanelState extends State<InspectorPanel> {
         children: [
           Row(
             children: [
-              const Text(
-                'Preset:',
-                style: TextStyle(fontSize: 11, color: EmberTheme.textMuted),
+              const Flexible(
+                child: Text(
+                  'Preset:',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11, color: EmberTheme.textMuted),
+                ),
               ),
-              const Spacer(),
-              EmberDropdownPill<ParticlePreset>(
-                value: emitter.preset,
-                items: ParticlePreset.values
-                    .map((p) => DropdownMenuItem(value: p, child: Text(p.name)))
-                    .toList(),
-                onChanged: (val) {
-                  if (val != null) {
-                    setState(() => emitter.applyPreset(val));
-                  }
-                },
+              const SizedBox(width: 8),
+              Expanded(
+                child: EmberDropdownPill<ParticlePreset>(
+                  isExpanded: true,
+                  semanticLabel: 'Particle preset',
+                  value: emitter.preset,
+                  items: ParticlePreset.values
+                      .map((p) => DropdownMenuItem(value: p, child: Text(p.name, overflow: TextOverflow.ellipsis)))
+                      .toList(),
+                  onChanged: (val) {
+                    if (val != null) {
+                      setState(() => emitter.applyPreset(val));
+                    }
+                  },
+                ),
               ),
             ],
           ),
@@ -1468,21 +1509,28 @@ class _InspectorPanelState extends State<InspectorPanel> {
         children: [
           Row(
             children: [
-              const Text(
-                'Preset:',
-                style: TextStyle(fontSize: 11, color: EmberTheme.textMuted),
+              const Flexible(
+                child: Text(
+                  'Preset:',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11, color: EmberTheme.textMuted),
+                ),
               ),
-              const Spacer(),
-              EmberDropdownPill<ParticlePreset>(
-                value: emitter.preset,
-                items: ParticlePreset.values
-                    .map((p) => DropdownMenuItem(value: p, child: Text(p.name)))
-                    .toList(),
-                onChanged: (val) {
-                  if (val != null) {
-                    setState(() => emitter.applyPreset(val));
-                  }
-                },
+              const SizedBox(width: 8),
+              Expanded(
+                child: EmberDropdownPill<ParticlePreset>(
+                  isExpanded: true,
+                  semanticLabel: 'Particle preset',
+                  value: emitter.preset,
+                  items: ParticlePreset.values
+                      .map((p) => DropdownMenuItem(value: p, child: Text(p.name, overflow: TextOverflow.ellipsis)))
+                      .toList(),
+                  onChanged: (val) {
+                    if (val != null) {
+                      setState(() => emitter.applyPreset(val));
+                    }
+                  },
+                ),
               ),
             ],
           ),
@@ -1560,39 +1608,50 @@ class _InspectorPanelState extends State<InspectorPanel> {
                 'Sound ID:',
                 style: TextStyle(fontSize: 11, color: EmberTheme.textMuted),
               ),
-              const Spacer(),
-              EmberDropdownPill<String>(
-                value: sfxOptions.contains(audio.clip) ? audio.clip : 'laser',
-                items: sfxOptions
-                    .map((s) => DropdownMenuItem(value: s, child: Text(s)))
-                    .toList(),
-                onChanged: (val) {
-                  if (val != null) setState(() => audio.clip = val);
-                },
+              const SizedBox(width: 8),
+              Expanded(
+                child: EmberDropdownPill<String>(
+                  isExpanded: true,
+                  semanticLabel: 'Sound ID',
+                  value: sfxOptions.contains(audio.clip) ? audio.clip : 'laser',
+                  items: sfxOptions
+                      .map((s) => DropdownMenuItem(value: s, child: Text(s, overflow: TextOverflow.ellipsis)))
+                      .toList(),
+                  onChanged: (val) {
+                    if (val != null) setState(() => audio.clip = val);
+                  },
+                ),
               ),
             ],
           ),
           const SizedBox(height: 6),
           Row(
             children: [
-              const Text(
-                'Mix Category:',
-                style: TextStyle(fontSize: 11, color: EmberTheme.textMuted),
+              const Flexible(
+                child: Text(
+                  'Mix Category:',
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11, color: EmberTheme.textMuted),
+                ),
               ),
-              const Spacer(),
-              EmberDropdownPill<AudioCategory>(
-                value: audio.category,
-                items: AudioCategory.values
-                    .map(
-                      (c) => DropdownMenuItem(
-                        value: c,
-                        child: Text(c.name.toUpperCase()),
-                      ),
-                    )
-                    .toList(),
-                onChanged: (val) {
-                  if (val != null) setState(() => audio.category = val);
-                },
+              const SizedBox(width: 8),
+              Expanded(
+                child: EmberDropdownPill<AudioCategory>(
+                  isExpanded: true,
+                  semanticLabel: 'Mix Category',
+                  value: audio.category,
+                  items: AudioCategory.values
+                      .map(
+                        (c) => DropdownMenuItem(
+                          value: c,
+                          child: Text(c.name.toUpperCase(), overflow: TextOverflow.ellipsis),
+                        ),
+                      )
+                      .toList(),
+                  onChanged: (val) {
+                    if (val != null) setState(() => audio.category = val);
+                  },
+                ),
               ),
             ],
           ),
@@ -1840,6 +1899,7 @@ class _InspectorPanelState extends State<InspectorPanel> {
             Expanded(
               child: EmberDropdownPill<String>(
                 isExpanded: true,
+                semanticLabel: 'Script',
                 value: all.contains(script.scriptName) ? script.scriptName : null,
                 hint: const Text(
                   'Choose script',
@@ -2301,13 +2361,21 @@ class _RemovableTagChipState extends State<_RemovableTagChip> {
               ),
             ),
             const SizedBox(width: 3),
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: widget.onRemove,
-              child: Icon(
-                Icons.close_rounded,
-                size: 11,
-                color: _hovered ? EmberTheme.accentRed : EmberTheme.textMuted,
+            Tooltip(
+              message: 'Remove tag ${widget.tag}',
+              excludeFromSemantics: true,
+              child: Semantics(
+                button: true,
+                label: 'Remove tag ${widget.tag}',
+                child: InkWell(
+                  onTap: widget.onRemove,
+                  borderRadius: BorderRadius.circular(3),
+                  child: Icon(
+                    Icons.close_rounded,
+                    size: 11,
+                    color: _hovered ? EmberTheme.accentRed : EmberTheme.textMuted,
+                  ),
+                ),
               ),
             ),
           ],
