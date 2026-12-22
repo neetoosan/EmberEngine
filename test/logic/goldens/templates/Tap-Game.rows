@@ -1,0 +1,90 @@
+{
+  "format": "ember-rows",
+  "version": 1,
+  "style": "rows",
+  "nextId": 8,
+  "values": [],
+  "rows": [
+    {
+      "id": "r3",
+      "event": {
+        "id": "b1",
+        "block": "event.every",
+        "args": {
+          "seconds": 1
+        }
+      },
+      "conditions": [],
+      "anyOf": false,
+      "actions": [
+        {
+          "id": "b2",
+          "block": "act.add",
+          "args": {
+            "amount": {
+              "game": "helpers"
+            },
+            "target": {
+              "game": "sparks"
+            }
+          }
+        }
+      ],
+      "otherwise": [],
+      "enabled": true,
+      "comment": "Helpers at work"
+    },
+    {
+      "id": "r7",
+      "event": {
+        "id": "b4",
+        "block": "event.frame",
+        "args": {}
+      },
+      "conditions": [],
+      "anyOf": false,
+      "actions": [
+        {
+          "id": "b5",
+          "block": "act.text",
+          "args": {
+            "entityName": "SparksText",
+            "text": {
+              "parts": [
+                {
+                  "text": "Sparks "
+                },
+                {
+                  "game": "sparks"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "b6",
+          "block": "act.text",
+          "args": {
+            "entityName": "UpgradeText",
+            "text": {
+              "parts": [
+                {
+                  "text": "Upgrade ("
+                },
+                {
+                  "game": "cost"
+                },
+                {
+                  "text": ")"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "otherwise": [],
+      "enabled": true,
+      "comment": ""
+    }
+  ]
+}

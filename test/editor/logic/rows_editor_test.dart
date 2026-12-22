@@ -185,9 +185,9 @@ void main() {
       await tester.pumpWidget(MaterialApp(home: Scaffold(body: SizedBox(width: 300, height: 1600, child: BlockTray(target: plainSprite())))));
       await findInTray(tester, 'run and jump');
       expect(find.byKey(const ValueKey('tray-act.platformControls')), findsOneWidget);
-      expect(find.descendant(of: find.byKey(const ValueKey('tray-act.platformControls')), matching: find.text('needs Platformer Controller')), findsOneWidget);
+      expect(find.descendant(of: find.byKey(const ValueKey('tray-act.platformControls')), matching: find.text('needs Platformer Controller 2D')), findsOneWidget);
       await findInTray(tester, 'walk with');
-      expect(find.descendant(of: find.byKey(const ValueKey('tray-act.topDownControls')), matching: find.text('needs Top-Down Controller')), findsOneWidget);
+      expect(find.descendant(of: find.byKey(const ValueKey('tray-act.topDownControls')), matching: find.text('needs Top-Down Controller 2D')), findsOneWidget);
       await findInTray(tester, 'keep moving');
       expect(find.descendant(of: find.byKey(const ValueKey('tray-act.dirMove')), matching: find.textContaining('needs')), findsNothing);
     });

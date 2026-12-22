@@ -1,0 +1,56 @@
+{
+  "format": "ember-rows",
+  "version": 1,
+  "style": "rows",
+  "nextId": 6,
+  "values": [],
+  "rows": [
+    {
+      "id": "r5",
+      "event": {
+        "id": "b1",
+        "block": "event.clicked",
+        "args": {}
+      },
+      "conditions": [
+        {
+          "id": "b2",
+          "block": "cond.compare",
+          "args": {
+            "a": {
+              "game": "sparks"
+            },
+            "op": ">=",
+            "b": 25
+          }
+        }
+      ],
+      "anyOf": false,
+      "actions": [
+        {
+          "id": "b3",
+          "block": "act.subtract",
+          "args": {
+            "amount": 25,
+            "target": {
+              "game": "sparks"
+            }
+          }
+        },
+        {
+          "id": "b4",
+          "block": "act.add",
+          "args": {
+            "amount": 1,
+            "target": {
+              "game": "helpers"
+            }
+          }
+        }
+      ],
+      "otherwise": [],
+      "enabled": true,
+      "comment": "A helper makes a spark every second"
+    }
+  ]
+}

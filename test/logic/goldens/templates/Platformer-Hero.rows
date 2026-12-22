@@ -1,0 +1,255 @@
+{
+  "format": "ember-rows",
+  "version": 1,
+  "style": "rows",
+  "nextId": 33,
+  "values": [
+    {
+      "name": "fallLimit",
+      "type": "number",
+      "initial": 600
+    }
+  ],
+  "rows": [
+    {
+      "id": "r5",
+      "event": {
+        "id": "b1",
+        "block": "event.frame",
+        "args": {}
+      },
+      "conditions": [
+        {
+          "id": "b2",
+          "block": "cond.stateIs",
+          "args": {
+            "value": {
+              "game": "state"
+            },
+            "is": "is",
+            "state": "playing"
+          }
+        }
+      ],
+      "anyOf": false,
+      "actions": [
+        {
+          "id": "b3",
+          "block": "act.platformControls",
+          "args": {
+            "jump": "Space, W or ↑"
+          }
+        },
+        {
+          "id": "b4",
+          "block": "act.faceRun",
+          "args": {}
+        }
+      ],
+      "otherwise": [],
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "r10",
+      "event": {
+        "id": "b6",
+        "block": "event.frame",
+        "args": {}
+      },
+      "conditions": [
+        {
+          "id": "b7",
+          "block": "cond.running",
+          "args": {}
+        }
+      ],
+      "anyOf": false,
+      "actions": [
+        {
+          "id": "b8",
+          "block": "act.anim",
+          "args": {
+            "clip": "run"
+          }
+        }
+      ],
+      "otherwise": [
+        {
+          "id": "b9",
+          "block": "act.anim",
+          "args": {
+            "clip": "idle"
+          }
+        }
+      ],
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "r14",
+      "event": {
+        "id": "b11",
+        "block": "event.frame",
+        "args": {}
+      },
+      "conditions": [
+        {
+          "id": "b12",
+          "block": "cond.inAir",
+          "args": {}
+        }
+      ],
+      "anyOf": false,
+      "actions": [
+        {
+          "id": "b13",
+          "block": "act.anim",
+          "args": {
+            "clip": "jump"
+          }
+        }
+      ],
+      "otherwise": [],
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "r17",
+      "event": {
+        "id": "b15",
+        "block": "event.jumps",
+        "args": {}
+      },
+      "conditions": [],
+      "anyOf": false,
+      "actions": [
+        {
+          "id": "b16",
+          "block": "act.sound",
+          "args": {
+            "sound": "jump",
+            "volume": 0.5
+          }
+        }
+      ],
+      "otherwise": [],
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "r21",
+      "event": {
+        "id": "b18",
+        "block": "event.frame",
+        "args": {}
+      },
+      "conditions": [],
+      "anyOf": false,
+      "actions": [
+        {
+          "id": "b20",
+          "block": "act.set",
+          "args": {
+            "target": {
+              "game": "hearts"
+            },
+            "value": {
+              "block": {
+                "id": "b19",
+                "block": "val.health",
+                "args": {
+                  "who": "self"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "otherwise": [],
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "r24",
+      "event": {
+        "id": "b22",
+        "block": "event.damaged",
+        "args": {}
+      },
+      "conditions": [],
+      "anyOf": false,
+      "actions": [
+        {
+          "id": "b23",
+          "block": "act.sound",
+          "args": {
+            "sound": "hit",
+            "volume": 0.8
+          }
+        }
+      ],
+      "otherwise": [],
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "r27",
+      "event": {
+        "id": "b25",
+        "block": "event.dies",
+        "args": {}
+      },
+      "conditions": [],
+      "anyOf": false,
+      "actions": [
+        {
+          "id": "b26",
+          "block": "act.restart",
+          "args": {}
+        }
+      ],
+      "otherwise": [],
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "r32",
+      "event": {
+        "id": "b28",
+        "block": "event.frame",
+        "args": {}
+      },
+      "conditions": [
+        {
+          "id": "b30",
+          "block": "cond.compare",
+          "args": {
+            "a": {
+              "block": {
+                "id": "b29",
+                "block": "val.selfY",
+                "args": {}
+              }
+            },
+            "op": ">",
+            "b": {
+              "logic": "fallLimit"
+            }
+          }
+        }
+      ],
+      "anyOf": false,
+      "actions": [
+        {
+          "id": "b31",
+          "block": "act.restart",
+          "args": {}
+        }
+      ],
+      "otherwise": [],
+      "enabled": true,
+      "comment": ""
+    }
+  ]
+}

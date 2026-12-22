@@ -1,0 +1,87 @@
+{
+  "format": "ember-rows",
+  "version": 1,
+  "style": "rows",
+  "nextId": 9,
+  "values": [],
+  "rows": [
+    {
+      "id": "r8",
+      "event": {
+        "id": "b1",
+        "block": "event.clicked",
+        "args": {}
+      },
+      "conditions": [
+        {
+          "id": "b2",
+          "block": "cond.compare",
+          "args": {
+            "a": {
+              "game": "sparks"
+            },
+            "op": ">=",
+            "b": {
+              "game": "cost"
+            }
+          }
+        }
+      ],
+      "anyOf": false,
+      "actions": [
+        {
+          "id": "b3",
+          "block": "act.subtract",
+          "args": {
+            "amount": {
+              "game": "cost"
+            },
+            "target": {
+              "game": "sparks"
+            }
+          }
+        },
+        {
+          "id": "b4",
+          "block": "act.add",
+          "args": {
+            "amount": 1,
+            "target": {
+              "game": "perTap"
+            }
+          }
+        },
+        {
+          "id": "b5",
+          "block": "act.add",
+          "args": {
+            "amount": 10,
+            "target": {
+              "game": "cost"
+            }
+          }
+        },
+        {
+          "id": "b6",
+          "block": "act.sound",
+          "args": {
+            "sound": "coin",
+            "volume": 0.8
+          }
+        }
+      ],
+      "otherwise": [
+        {
+          "id": "b7",
+          "block": "act.sound",
+          "args": {
+            "sound": "hit",
+            "volume": 0.5
+          }
+        }
+      ],
+      "enabled": true,
+      "comment": "Stronger taps, and the next one costs more"
+    }
+  ]
+}

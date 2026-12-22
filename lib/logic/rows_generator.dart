@@ -11,6 +11,7 @@ import 'dart:convert';
 import '../scripting/game_values.dart';
 import '../scripting/script_library.dart';
 import 'block_catalog.dart';
+import 'block_labels.dart';
 import 'rows_model.dart';
 import 'text_parts.dart';
 
@@ -42,6 +43,17 @@ class SlotRenderError implements Exception {
 
 /// Names the generator declares itself (player controls), so values can't use them.
 const Set<String> rowsGeneratedNames = {'_ctlRun', '_ctlJumpHeld', '_ctlJumpPressed', '_ctlWalk', '_ctlJumped'};
+
+/// For a block from a newer Ember (its id isn't in the catalog).
+String newerBlockMessage(String blockId) => 'This block comes from a newer Ember ("$blockId"). Update Ember or remove it.';
+
+/// "Pick a value." or 'Pick a value for "text object".'
+String _pickFor(SlotDef slot) => slotLabel(slot) == 'value' ? 'Pick a value.' : 'Pick a value for "${slotLabel(slot)}".';
+
+/// The choices of [slot] by their labels, for a problem message.
+String _oneOf(SlotDef slot, Iterable<String> choices) => '"${slotLabel(slot)}" should be one of ${[for (final c in choices) choiceLabel(slot, c)].join(', ')}.';
+
+const _damagedText = 'This text is damaged. Type it again.';
 
 const _platformControls = 'act.platformControls';
 const _topDownControls = 'act.topDownControls';
@@ -124,20 +136,20 @@ String renderSlot(
   String logic(String name) {
     // Written into the code as is, so only ever a plain word.
     if (!RegExp(r'^[A-Za-z_]\w*$').hasMatch(name)) throw SlotRenderError('"$name" is not a value name.');
-    if (logicValues != null && !logicValues.containsKey(name)) throw SlotRenderError('This logic has no value called "$name".');
+    if (logicValues != null && !logicValues.containsKey(name)) throw SlotRenderError('This object has no value called "$name".');
     return name;
   }
 
   /// `"...${value}..."` for a text with values (`{'parts': …}`, see
   /// text_parts.dart). Values are always `${…}`, never `$name`.
   String textWith(Object? parts) {
-    if (parts is! List) throw SlotRenderError('"${slot.name}" holds damaged text.');
+    if (parts is! List) throw const SlotRenderError(_damagedText);
     final b = StringBuffer('"');
     for (final p in parts) {
       final part = textPartOf(p);
       switch (part) {
         case null:
-          throw SlotRenderError('"${slot.name}" holds damaged text.');
+          throw const SlotRenderError(_damagedText);
         case TextPiece(:final text):
           b.write(_escapeBody(text));
         case ValuePiece(:final name, :final isGame, :final digits):
@@ -156,14 +168,14 @@ String renderSlot(
   String ref(Object? r) {
     if (r is Map && r['game'] is String) return game(r['game'] as String);
     if (r is Map && r['logic'] is String) return logic(r['logic'] as String);
-    throw SlotRenderError('Pick a value for "${slot.name}".');
+    throw SlotRenderError(_pickFor(slot));
   }
 
   switch (slot.type) {
     case SlotType.number:
       if (v is num) return '$v';
       final n = num.tryParse('$v');
-      if (n == null) throw SlotRenderError('"${slot.name}" should be a number.');
+      if (n == null) throw SlotRenderError('"${slotLabel(slot)}" should be a number.');
       return '$n';
     case SlotType.flag:
       return '${v == true}';
@@ -190,15 +202,15 @@ String renderSlot(
       return emberString(v);
     case SlotType.who:
       if (v == 'other') {
-        if (!hasOther) throw const SlotRenderError('"other" only exists in rows that start with "When touched by".');
+        if (!hasOther) throw const SlotRenderError('"The thing it touched" only works in rows that start with "When it touches".');
         return 'other';
       }
       return 'self';
     case SlotType.choice:
-      if (!slot.choices.contains(v)) throw SlotRenderError('"${slot.name}" should be one of ${slot.choices.join(', ')}.');
+      if (!slot.choices.contains(v)) throw SlotRenderError(_oneOf(slot, slot.choices));
       return '$v';
     case SlotType.entityFilter:
-      if (!hasOther) throw const SlotRenderError('"Touched by" only works in touch rows.');
+      if (!hasOther) throw const SlotRenderError('This only works as the "When it touches" block.');
       final kind = v is Map ? v['kind'] : null, what = v is Map ? '${v['value'] ?? ''}' : '';
       return switch (kind) {
         'any' => 'true',
@@ -232,13 +244,13 @@ String renderSlot(
           try {
             use = BlockUse.fromJson(m['block']);
           } on FormatException {
-            throw SlotRenderError('"${slot.name}" holds a damaged value block.');
+            throw const SlotRenderError('This value block is damaged. Pick it again.');
           }
           final def = (catalog ?? BlockCatalog.instance).byId(use.blockId);
-          if (def == null || def.kind != BlockKind.value) throw SlotRenderError('Unknown value block "${use.blockId}".');
+          if (def == null || def.kind != BlockKind.value) throw SlotRenderError(newerBlockMessage(use.blockId));
           return _fill(def, use, (s, x) => renderSlot(s, x, gameValues: gameValues, logicValues: logicValues, hasOther: hasOther, catalog: catalog));
         default:
-          throw SlotRenderError('"${slot.name}" needs a value.');
+          throw SlotRenderError(slotLabel(slot) == 'value' ? 'This needs a value.' : '"${slotLabel(slot)}" needs a value.');
       }
   }
 }
@@ -262,7 +274,7 @@ String _fill(BlockDef def, BlockUse use, String Function(SlotDef, Object?) rende
   if (variants != null) {
     final slot = def.slot(def.variantSlot ?? '');
     final chosen = variants[slot == null ? null : (use.args[slot.name] ?? slot.defaultValue)];
-    if (chosen == null) throw SlotRenderError('"${def.variantSlot}" should be one of ${variants.keys.join(', ')}.');
+    if (chosen == null) throw SlotRenderError(slot == null ? 'This block is damaged.' : _oneOf(slot, variants.keys));
     code = chosen;
   }
   return code.replaceAllMapped(RegExp(r'\{(\w+)\}'), (m) {
@@ -272,31 +284,10 @@ String _fill(BlockDef def, BlockUse use, String Function(SlotDef, Object?) rende
   });
 }
 
-/// A short, readable form of a slot value for row comments.
-String _display(SlotDef slot, Object? value) {
-  final v = value ?? slot.defaultValue;
-  if (slot.type == SlotType.stateOption) return '"${v ?? ''}"';
-  return switch (v) {
-    final Map m when m['game'] != null => '${m['game']}',
-    final Map m when m['logic'] != null => '${m['logic']}',
-    final Map m when m['text'] != null => '"${m['text']}"',
-    final Map m when m['formula'] != null => '${m['formula']}',
-    final Map m when m['kind'] == 'any' => 'anything',
-    final Map m when m['kind'] != null => '${m['kind']} ${m['value']}',
-    final Map m when m['block'] is Map => '${(m['block'] as Map)['block']}',
-    final Map m when m.containsKey('parts') => textPartsDisplay(textPartsOf(m) ?? const [], max: 200),
-    _ => '$v',
-  };
-}
-
 /// The row label for a `//` comment: always one line, wherever a slot's
 /// text holds newlines.
-String _label(BlockDef def, BlockUse use) => def.label
-    .replaceAllMapped(RegExp(r'\{(\w+)\}'), (m) {
-      final slot = def.slot(m[1]!);
-      return slot == null ? m[0]! : _display(slot, use.args[slot.name]);
-    })
-    .replaceAll(RegExp('[\r\n\u2028\u2029]'), ' ');
+String _label(BlockDef def, BlockUse use, BlockCatalog catalog) =>
+    blockSentence(def, use, comment: true, catalog: catalog).replaceAll(RegExp('[\r\n\u2028\u2029]'), ' ');
 
 /// The blocks of [doc] that only work on 2D objects (for a logic on an
 /// object that isn't 2D). Turned-off rows are left out.
@@ -353,7 +344,7 @@ GeneratedScript generateRows(RowsDoc doc, {required String logicName, bool trace
     renderSlot(valueSlot, v, gameValues: games, logicValues: logicValues); // a missing value is its own problem
     final name = v is Map ? (v['game'] ?? v['logic']) : null;
     final states = v is Map ? stateLists[v['game'] != null ? 'game:$name' : 'logic:$name'] : null;
-    if (states == null) throw const SlotRenderError('Pick a State value');
+    if (states == null) throw const SlotRenderError('Pick a State value.');
     for (final s in def.slots.where((s) => s.type == SlotType.stateOption)) {
       final state = use.args[s.name] ?? s.defaultValue;
       if (state is! String || state.isEmpty) throw const SlotRenderError('Pick a state.');
@@ -406,7 +397,7 @@ GeneratedScript generateRows(RowsDoc doc, {required String logicName, bool trace
     if (!row.enabled) continue;
     final event = cat.byId(row.event.blockId);
     if (event == null || event.kind != BlockKind.event) {
-      problems.add(GenerationProblem(row.event.id, 'Unknown event "${row.event.blockId}".'));
+      problems.add(GenerationProblem(row.event.id, newerBlockMessage(row.event.blockId)));
       continue;
     }
     if (event.id == 'event.jumps' && controls != _platformControls) {
@@ -429,7 +420,7 @@ GeneratedScript generateRows(RowsDoc doc, {required String logicName, bool trace
       final v = row.event.args['value'] ?? event.slot('value')!.defaultValue;
       final type = v is Map ? (v['game'] != null ? games[v['game']] : logicValues[v['logic']]) : null;
       if (type == GameValueType.text) {
-        problems.add(GenerationProblem(row.event.id, "For states, use 'When … switches to'"));
+        problems.add(GenerationProblem(row.event.id, "For states, use 'When … switches to'."));
         continue;
       }
     }
@@ -438,7 +429,7 @@ GeneratedScript generateRows(RowsDoc doc, {required String logicName, bool trace
     for (final c in row.conditions) {
       final def = cat.byId(c.blockId);
       if (def == null || def.kind != BlockKind.condition) {
-        problems.add(GenerationProblem(c.id, 'Unknown condition "${c.blockId}".'));
+        problems.add(GenerationProblem(c.id, newerBlockMessage(c.blockId)));
         conditions.add('false');
         continue;
       }
@@ -452,7 +443,7 @@ GeneratedScript generateRows(RowsDoc doc, {required String logicName, bool trace
 
     final lines = event.id == 'event.jumps' ? jumpRows : groups.putIfAbsent(callback, () => []);
     if (lines.isNotEmpty) lines.add(('', null));
-    lines.add(('// Row ${index + 1}: ${_label(event, row.event)}', row.id));
+    lines.add(('// Row ${index + 1}: ${_label(event, row.event, cat)}', row.id));
 
     void actions(List<BlockUse> list, int indent, {String? traceRow}) {
       final pad = '  ' * indent;
@@ -461,11 +452,11 @@ GeneratedScript generateRows(RowsDoc doc, {required String logicName, bool trace
         final a = list[i];
         final def = cat.byId(a.blockId);
         if (def == null || def.kind != BlockKind.action) {
-          problems.add(GenerationProblem(a.id, 'Unknown action "${a.blockId}".'));
+          problems.add(GenerationProblem(a.id, newerBlockMessage(a.blockId)));
           continue;
         }
         if (def.needsDt && !frame) {
-          problems.add(GenerationProblem(a.id, 'This block only works in rows that run every frame (Always, a key or a click).'));
+          problems.add(GenerationProblem(a.id, 'Put this in an Always row, or a key or click row.'));
           continue;
         }
         if (def.id == _platformControls || def.id == _topDownControls) {

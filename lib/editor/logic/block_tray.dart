@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 
 import '../../core/entity.dart';
 import '../../logic/block_catalog.dart';
+import '../../logic/block_labels.dart';
 import '../theme/ember_theme.dart';
 import 'block_chip.dart';
 import 'rows_editor.dart' show requiredComponents;
+
+export '../../logic/block_labels.dart' show trayLabel, trayMatches;
 
 /// What a block dragged from the tray carries.
 class BlockDragData {
@@ -12,8 +15,6 @@ class BlockDragData {
   const BlockDragData(this.blockId);
 }
 
-/// The tray label: slots shown as `[name]`.
-String trayLabel(BlockDef def) => def.trayText ?? def.label.replaceAllMapped(RegExp(r'\{(\w+)\}'), (m) => '[${m[1]}]');
 
 /// The blocks the tray offers for [target] (null: every block). Only 2D
 /// objects are offered blocks whose (2D) components dropping them adds.
@@ -34,11 +35,7 @@ class BlockTray extends StatefulWidget {
 class _BlockTrayState extends State<BlockTray> {
   String _query = '';
 
-  bool _matches(BlockDef b) {
-    if (_query.isEmpty) return true;
-    final q = _query.toLowerCase();
-    return b.label.toLowerCase().contains(q) || b.id.toLowerCase().contains(q) || b.category.toLowerCase().contains(q);
-  }
+  bool _matches(BlockDef b) => trayMatches(b, _query);
 
   @override
   Widget build(BuildContext context) {
@@ -82,7 +79,7 @@ class _BlockTrayState extends State<BlockTray> {
               ExpansionTile(
                 initiallyExpanded: _query.isNotEmpty,
                 tilePadding: EdgeInsets.zero,
-                title: Text('ALL OF EMBER SCRIPT', style: EmberTheme.headerStyle.copyWith(fontSize: 10, letterSpacing: 1)),
+                title: Text(autoCategory.toUpperCase(), style: EmberTheme.headerStyle.copyWith(fontSize: 10, letterSpacing: 1)),
                 children: [for (final b in auto) _tile(b, disabled: false)],
               ),
           ]),
@@ -108,8 +105,14 @@ class _BlockTrayState extends State<BlockTray> {
         Text(b.icon, style: TextStyle(fontSize: 12, color: disabled ? EmberTheme.textMuted : blockColor(b.kind))),
         const SizedBox(width: 6),
         Expanded(
-          child: Text(trayLabel(b),
-              style: TextStyle(fontSize: 12, color: disabled ? EmberTheme.textMuted : EmberTheme.textPrimary), overflow: TextOverflow.ellipsis),
+          // Auto blocks: what it does, then the signature, muted.
+          child: Text.rich(
+              TextSpan(children: [
+                if (b.doc != null && b.doc!.isNotEmpty) ...[TextSpan(text: b.doc), const TextSpan(text: '  ')],
+                TextSpan(text: trayLabel(b), style: b.auto && b.doc != null && b.doc!.isNotEmpty ? const TextStyle(color: EmberTheme.textMuted) : null),
+              ]),
+              style: TextStyle(fontSize: 12, color: disabled ? EmberTheme.textMuted : EmberTheme.textPrimary),
+              overflow: TextOverflow.ellipsis),
         ),
         if (disabled)
           const Text('2D only', style: TextStyle(fontSize: 10, color: EmberTheme.textMuted))

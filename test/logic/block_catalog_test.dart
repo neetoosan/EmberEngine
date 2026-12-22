@@ -88,7 +88,7 @@ void main() {
     for (final id in ['cond.running', 'cond.inAir', 'cond.walking']) {
       expect(BlockCatalog.instance.byId(id)!.category, 'Conditions');
     }
-    expect(BlockCatalog.instance.byId('val.count')!.category, 'Numbers');
+    expect(BlockCatalog.instance.byId('val.count')!.category, 'Numbers and info');
     expect(BlockCatalog.instance.byId('act.platformControls')!.help, contains('← → or A D to run. On phones: the on-screen joystick and Jump button.'));
     expect(BlockCatalog.instance.byId('act.platformControls')!.help, contains('Inspector'));
   });
@@ -123,7 +123,7 @@ void main() {
   test('auto blocks cover every global API entry', () {
     final globals = ScriptApi.globals.where((e) => e.name != 'logicRan').map((e) => 'auto.${e.name}').toSet();
     expect(BlockCatalog.instance.auto.map((b) => b.id).toSet(), containsAll(globals));
-    expect(BlockCatalog.instance.auto.every((b) => b.category == 'All of Ember Script'), isTrue);
+    expect(BlockCatalog.instance.auto.every((b) => b.category == 'Everything else (code)'), isTrue);
   });
 
   test('forObject hides blocks whose component is missing and marks 2D-only on 3D objects', () {
@@ -142,7 +142,7 @@ void main() {
   test('"pressed or tapped" is one frame event for one-button games', () {
     final b = BlockCatalog.instance.byId('event.actionOrTap')!;
     expect(b.isFrameEvent, isTrue);
-    expect(b.label, 'When {action} is pressed or the screen is tapped');
+    expect(b.label, 'When the {action} button is pressed or the screen is tapped');
     expect(EmberScripts.check('t.ember', wrapForCheck(b)), isNull);
     expect(b.code, 'Input.actionPressed({action}) || Input.click');
   });

@@ -1,0 +1,106 @@
+{
+  "format": "ember-rows",
+  "version": 1,
+  "style": "rows",
+  "nextId": 11,
+  "values": [
+    {
+      "name": "speed",
+      "type": "number",
+      "initial": 120
+    },
+    {
+      "name": "wrapWidth",
+      "type": "number",
+      "initial": 32
+    }
+  ],
+  "rows": [
+    {
+      "id": "r4",
+      "event": {
+        "id": "b1",
+        "block": "event.frame",
+        "args": {}
+      },
+      "conditions": [
+        {
+          "id": "b2",
+          "block": "cond.stateIs",
+          "args": {
+            "value": {
+              "game": "state"
+            },
+            "is": "is not",
+            "state": "game over"
+          }
+        }
+      ],
+      "anyOf": false,
+      "actions": [
+        {
+          "id": "b3",
+          "block": "act.dirMove",
+          "args": {
+            "direction": "left",
+            "speed": {
+              "logic": "speed"
+            }
+          }
+        }
+      ],
+      "otherwise": [],
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "r10",
+      "event": {
+        "id": "b5",
+        "block": "event.frame",
+        "args": {}
+      },
+      "conditions": [
+        {
+          "id": "b7",
+          "block": "cond.compare",
+          "args": {
+            "a": {
+              "block": {
+                "id": "b6",
+                "block": "val.selfX",
+                "args": {}
+              }
+            },
+            "op": "<=",
+            "b": {
+              "formula": "-wrapWidth"
+            }
+          }
+        }
+      ],
+      "anyOf": false,
+      "actions": [
+        {
+          "id": "b9",
+          "block": "act.setPos",
+          "args": {
+            "x": {
+              "formula": "self.x + wrapWidth"
+            },
+            "y": {
+              "block": {
+                "id": "b8",
+                "block": "val.selfY",
+                "args": {}
+              }
+            }
+          }
+        }
+      ],
+      "otherwise": [],
+      "enabled": true,
+      "comment": "Wrap around seamlessly"
+    }
+  ]
+}

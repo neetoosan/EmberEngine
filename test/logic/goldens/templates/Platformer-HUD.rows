@@ -1,0 +1,162 @@
+{
+  "format": "ember-rows",
+  "version": 1,
+  "style": "rows",
+  "nextId": 15,
+  "values": [
+    {
+      "name": "total",
+      "type": "number",
+      "initial": 0
+    }
+  ],
+  "rows": [
+    {
+      "id": "r4",
+      "event": {
+        "id": "b1",
+        "block": "event.start",
+        "args": {}
+      },
+      "conditions": [],
+      "anyOf": false,
+      "actions": [
+        {
+          "id": "b3",
+          "block": "act.set",
+          "args": {
+            "target": {
+              "logic": "total"
+            },
+            "value": {
+              "block": {
+                "id": "b2",
+                "block": "val.count",
+                "args": {
+                  "tag": "coin"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "otherwise": [],
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "r7",
+      "event": {
+        "id": "b5",
+        "block": "event.frame",
+        "args": {}
+      },
+      "conditions": [],
+      "anyOf": false,
+      "actions": [
+        {
+          "id": "b6",
+          "block": "act.text",
+          "args": {
+            "entityName": "HUD",
+            "text": {
+              "parts": [
+                {
+                  "text": "Coins "
+                },
+                {
+                  "game": "coins"
+                },
+                {
+                  "text": " / "
+                },
+                {
+                  "logic": "total"
+                },
+                {
+                  "text": "   Hearts "
+                },
+                {
+                  "game": "hearts"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "otherwise": [],
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "r10",
+      "event": {
+        "id": "b8",
+        "block": "event.reaches",
+        "args": {
+          "value": {
+            "game": "coins"
+          },
+          "target": {
+            "logic": "total"
+          }
+        }
+      },
+      "conditions": [],
+      "anyOf": false,
+      "actions": [
+        {
+          "id": "b9",
+          "block": "act.setState",
+          "args": {
+            "value": {
+              "game": "state"
+            },
+            "state": "won"
+          }
+        }
+      ],
+      "otherwise": [],
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "r14",
+      "event": {
+        "id": "b11",
+        "block": "event.stateBecomes",
+        "args": {
+          "value": {
+            "game": "state"
+          },
+          "state": "won"
+        }
+      },
+      "conditions": [],
+      "anyOf": false,
+      "actions": [
+        {
+          "id": "b12",
+          "block": "act.text",
+          "args": {
+            "entityName": "Message",
+            "text": {
+              "text": "You found every coin!"
+            }
+          }
+        },
+        {
+          "id": "b13",
+          "block": "act.sound",
+          "args": {
+            "sound": "coin",
+            "volume": 0.9
+          }
+        }
+      ],
+      "otherwise": [],
+      "enabled": true,
+      "comment": ""
+    }
+  ]
+}

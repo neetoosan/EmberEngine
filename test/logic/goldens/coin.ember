@@ -8,7 +8,7 @@ void onUpdate(dt) {
 }
 
 void onTriggerEnter(other) {
-  // Row 1: When touched by tag player
+  // Row 1: When it touches anything tagged player
   if (other.hasTag("player")) {
     Game.data["score"] += 1;
     playSound("coin", volume: 0.6);

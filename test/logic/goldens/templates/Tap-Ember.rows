@@ -1,0 +1,44 @@
+{
+  "format": "ember-rows",
+  "version": 1,
+  "style": "rows",
+  "nextId": 5,
+  "values": [],
+  "rows": [
+    {
+      "id": "r4",
+      "event": {
+        "id": "b1",
+        "block": "event.clicked",
+        "args": {}
+      },
+      "conditions": [],
+      "anyOf": false,
+      "actions": [
+        {
+          "id": "b2",
+          "block": "act.add",
+          "args": {
+            "amount": {
+              "game": "perTap"
+            },
+            "target": {
+              "game": "sparks"
+            }
+          }
+        },
+        {
+          "id": "b3",
+          "block": "act.sound",
+          "args": {
+            "sound": "click",
+            "volume": 0.8
+          }
+        }
+      ],
+      "otherwise": [],
+      "enabled": true,
+      "comment": ""
+    }
+  ]
+}

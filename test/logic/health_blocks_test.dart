@@ -136,7 +136,7 @@ void main() {
       final doc = RowsDoc()..rows.add(EventRow(id: 'r1', event: b('b1', 'event.frame'), actions: [b('b2', 'act.damage')]));
       final g = generateRows(doc, logicName: 'T', gameValues: const []);
       expect(g.problems.single.elementId, 'b2');
-      expect(g.problems.single.message, contains('"other" only exists'));
+      expect(g.problems.single.message, contains('only works in rows that start with "When it touches"'));
     });
   });
 

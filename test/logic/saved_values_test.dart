@@ -468,8 +468,8 @@ void main() {
       });
     });
 
-    test('tray: Raise and Lower sit next to Add and Take; the save blocks are relabelled at the end of Values', () {
-      final values = [for (final d in BlockCatalog.instance.friendly) if (d.category == 'Values') d.id];
+    test('tray: Raise and Lower sit next to Add and Take; the save blocks are relabelled at the end of Change values', () {
+      final values = [for (final d in BlockCatalog.instance.friendly) if (d.category == 'Change values') d.id];
       expect(values.indexOf('act.raiseTo'), values.indexOf('act.subtract') + 1);
       expect(values.indexOf('act.lowerTo'), values.indexOf('act.raiseTo') + 1);
       expect(values.sublist(values.length - 2), ['act.save', 'val.saved']);

@@ -266,7 +266,7 @@ void onUpdate(dt) {
         final cond = stateIs(d, value, 'ready');
         row(d, use(d, 'event.frame'), when: [cond], then: [setState(d, value, 'ready')]);
         final g = gen(d);
-        expect(g.problems.map((p) => p.message), ['Pick a State value', 'Pick a State value'], reason: '$value');
+        expect(g.problems.map((p) => p.message), ['Pick a State value.', 'Pick a State value.'], reason: '$value');
         expect(g.source, contains('if (false) {'));
       }
     });
@@ -281,8 +281,8 @@ void onUpdate(dt) {
         'There is no game value called "ghost".',
         'There is no game value called "ghost".',
         'There is no game value called "ghost".',
-        'This logic has no value called "ghost".',
-        'Pick a value for "value".',
+        'This object has no value called "ghost".',
+        'Pick a value.',
       ]);
       expect(EmberScripts.check('g.ember', g.source), isNull);
     });
@@ -294,7 +294,7 @@ void onUpdate(dt) {
         row(d, ev, then: [use(d, 'act.restart')]);
         final g = gen(d);
         expect(g.problems.single.elementId, ev.id);
-        expect(g.problems.single.message, "For states, use 'When … switches to'");
+        expect(g.problems.single.message, "For states, use 'When … switches to'.");
         expect(g.source, isNot(contains('// Row 1')));
       }
     });

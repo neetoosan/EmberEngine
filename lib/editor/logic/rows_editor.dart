@@ -25,15 +25,15 @@ import 'block_chip.dart';
 import 'block_tray.dart';
 import 'game_values_dialog.dart';
 
-/// Components a block may need: a friendly name, the component's type as
+/// Components a block may need: its Inspector card title, the component's type as
 /// saved in scenes, and how to make one for an object. Blocks needing only
 /// these stay in the tray; dropping one adds what is missing.
 final Map<String, (String, String, EmberComponent Function(EmberEntity target))> requiredComponents = {
   'SpriteAnimatorComponent': ('Sprite Animator', 'Sprite Animator', (_) => SpriteAnimatorComponent(clips: 'idle=0')),
   // Without a tile map, the invisible floor at y 500 keeps it from falling forever.
-  'CharacterController2DComponent': ('Platformer Controller', 'Character Controller 2D', (e) => CharacterController2DComponent(groundY: _hasTileMap(e) ? 1e6 : 500)),
-  'TopDownController2DComponent': ('Top-Down Controller', 'Top-Down Controller 2D', (_) => TopDownController2DComponent()),
-  'FlameSpriteComponent': ('Sprite', 'Flame Sprite', (_) => FlameSpriteComponent()),
+  'CharacterController2DComponent': ('Platformer Controller 2D', 'Character Controller 2D', (e) => CharacterController2DComponent(groundY: _hasTileMap(e) ? 1e6 : 500)),
+  'TopDownController2DComponent': ('Top-Down Controller 2D', 'Top-Down Controller 2D', (_) => TopDownController2DComponent()),
+  'FlameSpriteComponent': ('Flame Sprite', 'Flame Sprite', (_) => FlameSpriteComponent()),
   // A player gets team "player" and stays when its health runs out.
   'HealthComponent': ('Health', 'Health', HealthComponent.forObject),
 };
@@ -281,7 +281,7 @@ class _RowsEditorState extends State<RowsEditor> {
             borderRadius: BorderRadius.circular(6),
             border: Border.all(color: candidates.isNotEmpty ? EmberTheme.accentFlame : EmberTheme.borderMedium),
           ),
-          child: const Text('+ New event row — drop a "When…" block here', style: TextStyle(fontSize: 12, color: EmberTheme.textMuted)),
+          child: const Text('+ New row: drop a "When…" block here', style: TextStyle(fontSize: 12, color: EmberTheme.textMuted)),
         ),
       );
 

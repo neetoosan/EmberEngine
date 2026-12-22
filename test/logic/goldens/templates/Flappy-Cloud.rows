@@ -1,0 +1,71 @@
+{
+  "format": "ember-rows",
+  "version": 1,
+  "style": "rows",
+  "nextId": 8,
+  "values": [
+    {
+      "name": "speed",
+      "type": "number",
+      "initial": 14
+    }
+  ],
+  "rows": [
+    {
+      "id": "r3",
+      "event": {
+        "id": "b1",
+        "block": "event.frame",
+        "args": {}
+      },
+      "conditions": [],
+      "anyOf": false,
+      "actions": [
+        {
+          "id": "b2",
+          "block": "act.dirMove",
+          "args": {
+            "direction": "left",
+            "speed": {
+              "logic": "speed"
+            }
+          }
+        }
+      ],
+      "otherwise": [],
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "r7",
+      "event": {
+        "id": "b4",
+        "block": "event.leaves",
+        "args": {
+          "side": "left"
+        }
+      },
+      "conditions": [],
+      "anyOf": false,
+      "actions": [
+        {
+          "id": "b6",
+          "block": "act.setPos",
+          "args": {
+            "x": 328,
+            "y": {
+              "block": {
+                "id": "b5",
+                "block": "val.selfY",
+                "args": {}
+              }
+            }
+          }
+        }
+      ],
+      "otherwise": [],
+      "enabled": true,
+      "comment": "Back to the right edge"
+    }
+  ]
+}

@@ -39,7 +39,7 @@ class LogicTabRequest extends ChangeNotifier {
 
 const String stopToChange = 'Stop to change this';
 
-/// Offers "New logic (Rows)" or an existing logic for [e]. Attaches the
+/// Offers "New logic" or an existing logic for [e]. Attaches the
 /// choice, asks for the Logic tab and returns the file (null if cancelled).
 Future<String?> showAddLogicDialog(BuildContext context, EmberProject p, EmberEntity e) async {
   final existing = LogicFiles.all(p);
@@ -51,7 +51,7 @@ Future<String?> showAddLogicDialog(BuildContext context, EmberProject p, EmberEn
       children: [
         SimpleDialogOption(
           onPressed: () => Navigator.of(ctx).pop(''),
-          child: const Row(children: [Icon(Icons.add, size: 16), SizedBox(width: 8), Text('New logic (Rows)')]),
+          child: const Row(children: [Icon(Icons.add, size: 16), SizedBox(width: 8), Text('New logic')]),
         ),
         const Padding(
           padding: EdgeInsets.fromLTRB(24, 10, 24, 4),
@@ -204,7 +204,7 @@ class _LogicPanelState extends State<LogicPanel> {
               if (_playing && _startRowChangedWhilePlaying)
                 const Padding(
                   padding: EdgeInsets.fromLTRB(10, 4, 10, 0),
-                  child: Text("New 'When the game starts' rows run on the next Play",
+                  child: Text("New 'When this appears' rows run on the next Play",
                       style: TextStyle(fontSize: 11, color: EmberTheme.accentAmber)),
                 ),
               Expanded(child: _body(p, e, file)),
@@ -363,7 +363,7 @@ class _LogicPanelState extends State<LogicPanel> {
           key: const Key('logic-problem-banner'),
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
           color: EmberTheme.accentRed.withValues(alpha: 0.18),
-          child: Text("This logic's script doesn't run: ${loose.join(' · ')}",
+          child: Text("This logic can't run: ${loose.join(' · ')}",
               style: const TextStyle(fontSize: 11, color: EmberTheme.textPrimary)),
         ),
       Expanded(

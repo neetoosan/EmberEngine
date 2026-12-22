@@ -1,0 +1,82 @@
+{
+  "format": "ember-rows",
+  "version": 1,
+  "style": "rows",
+  "nextId": 9,
+  "values": [
+    {
+      "name": "speed",
+      "type": "number",
+      "initial": 120
+    }
+  ],
+  "rows": [
+    {
+      "id": "r4",
+      "event": {
+        "id": "b1",
+        "block": "event.frame",
+        "args": {}
+      },
+      "conditions": [
+        {
+          "id": "b2",
+          "block": "cond.stateIs",
+          "args": {
+            "value": {
+              "game": "state"
+            },
+            "is": "is",
+            "state": "playing"
+          }
+        }
+      ],
+      "anyOf": false,
+      "actions": [
+        {
+          "id": "b3",
+          "block": "act.dirMove",
+          "args": {
+            "direction": "left",
+            "speed": {
+              "logic": "speed"
+            }
+          }
+        }
+      ],
+      "otherwise": [],
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "r8",
+      "event": {
+        "id": "b5",
+        "block": "event.frame",
+        "args": {}
+      },
+      "conditions": [
+        {
+          "id": "b6",
+          "block": "cond.offScreen",
+          "args": {
+            "side": "left"
+          }
+        }
+      ],
+      "anyOf": false,
+      "actions": [
+        {
+          "id": "b7",
+          "block": "act.destroy",
+          "args": {
+            "who": "self"
+          }
+        }
+      ],
+      "otherwise": [],
+      "enabled": true,
+      "comment": "Gone off the left edge"
+    }
+  ]
+}

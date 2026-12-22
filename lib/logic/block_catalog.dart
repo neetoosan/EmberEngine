@@ -1,5 +1,8 @@
 /// Every block Logic rows (and later graphs) can use, defined once: a label
 /// with typed slots and the Ember Script it turns into.
+///
+/// Labels, slot labels and choice labels are display only: `.rows` files
+/// store block ids and slot values, and the code uses the raw values.
 library;
 
 import '../core/entity.dart';
@@ -48,20 +51,36 @@ class SlotDef {
   final SlotType type;
   final Object? defaultValue;
 
-  /// For [SlotType.choice]: the allowed values.
-  final List<String> choices;
+  /// What the slot is called in the tray and in problem messages (display
+  /// only; [name] is what `.rows` files store).
+  final String? label;
+
+  /// For [SlotType.choice] and [SlotType.who]: each allowed value (as stored
+  /// and written into the code) → the words shown for it.
+  final Map<String, String> choiceLabels;
 
   /// For [SlotType.expression]: tapping it opens the Text editor (text with
   /// values) instead of the formula dialog.
   final bool textFirst;
 
-  const SlotDef(this.name, this.type, [this.defaultValue, this.choices = const []]) : textFirst = false;
+  /// A word shown after the value: [unit] ("seconds"), or [unitOne]
+  /// ("second") when the value is 1.
+  final String? unit;
+  final String? unitOne;
 
-  /// An expression slot that is usually text, so it opens the Text editor.
-  const SlotDef.textFirst(this.name, [this.defaultValue])
-      : type = SlotType.expression,
-        choices = const [],
-        textFirst = true;
+  const SlotDef(
+    this.name,
+    this.type, {
+    this.defaultValue,
+    this.label,
+    this.choiceLabels = const {},
+    this.textFirst = false,
+    this.unit,
+    this.unitOne,
+  });
+
+  /// For [SlotType.choice] and [SlotType.who]: the allowed values.
+  List<String> get choices => choiceLabels.keys.toList();
 }
 
 class BlockDef {
@@ -102,6 +121,13 @@ class BlockDef {
   /// The tray's text, when it isn't the label with `[slot]`s.
   final String? trayText;
 
+  /// Other words tray search finds it by (old names, words from code).
+  final List<String> searchWords;
+
+  /// Auto blocks: the first sentence of the reference entry, shown in the
+  /// tray before the signature.
+  final String? doc;
+
   const BlockDef({
     required this.id,
     required this.kind,
@@ -119,6 +145,8 @@ class BlockDef {
     this.variantSlot,
     this.help,
     this.trayText,
+    this.searchWords = const [],
+    this.doc,
   });
 
   SlotDef? slot(String name) {
@@ -132,17 +160,31 @@ class BlockDef {
   bool get isFrameEvent => kind == BlockKind.event && callback == 'onUpdate(dt)';
 }
 
-const _ops = ['==', '!=', '<', '<=', '>', '>='];
-const _who = SlotDef('who', SlotType.who, 'self', ['self', 'other']);
-const _whoOther = SlotDef('who', SlotType.who, 'other', ['self', 'other']);
+const _ops = {
+  '==': 'is',
+  '!=': 'is not',
+  '<': 'is less than',
+  '<=': 'is at most',
+  '>': 'is more than',
+  '>=': 'is at least',
+};
+const _whoLabels = {'self': 'this', 'other': 'the thing it touched'};
+const _who = SlotDef('who', SlotType.who, defaultValue: 'self', label: 'who', choiceLabels: _whoLabels);
+const _whoOther = SlotDef('who', SlotType.who, defaultValue: 'other', label: 'who', choiceLabels: _whoLabels);
+
+/// A value or number slot.
+const _value = 'value';
 
 /// The state blocks' slots. The editor fills both when the block is dropped.
-const _stateValue = SlotDef('value', SlotType.stateValue);
-const _stateOption = SlotDef('state', SlotType.stateOption);
+const _stateValue = SlotDef('value', SlotType.stateValue, label: _value);
+const _stateOption = SlotDef('state', SlotType.stateOption, label: 'state');
 
 /// The off-screen blocks' side, and the code for each (cond.offScreen; the
 /// generator writes "When it leaves the screen" itself).
-const _side = SlotDef('side', SlotType.choice, 'any side', ['any side', 'left', 'right', 'top', 'bottom']);
+const _side = SlotDef('side', SlotType.choice,
+    defaultValue: 'any side',
+    label: 'side',
+    choiceLabels: {'any side': 'any side', 'left': 'left', 'right': 'right', 'top': 'top', 'bottom': 'bottom'});
 const Map<String, String> _offScreenCode = {
   'any side': '!self.onScreen',
   'left': 'self.offScreen("left")',
@@ -150,6 +192,10 @@ const Map<String, String> _offScreenCode = {
   'top': 'self.offScreen("top")',
   'bottom': 'self.offScreen("bottom")',
 };
+
+/// A speed: "1 pixel a second", "120 pixels a second".
+const _speed = SlotDef('speed', SlotType.expression, defaultValue: 100, label: 'speed', unit: 'pixels a second', unitOne: 'pixel a second');
+const _seconds = SlotDef('seconds', SlotType.number, defaultValue: 1, label: 'seconds', unit: 'seconds', unitOne: 'second');
 
 /// The off-screen blocks: they need a Camera 2D in the scene.
 const Set<String> offScreenBlocks = {'event.leaves', 'cond.offScreen'};
@@ -159,128 +205,185 @@ const Set<String> numberTargetBlocks = {'act.add', 'act.subtract', 'act.raiseTo'
 
 const List<BlockDef> _friendly = [
   // --- Events
-  BlockDef(id: 'event.start', kind: BlockKind.event, category: 'Events', icon: '⚡', label: 'When the game starts', code: '', callback: 'onStart()'),
-  BlockDef(id: 'event.frame', kind: BlockKind.event, category: 'Events', icon: '⚡', label: 'Always', code: '', callback: 'onUpdate(dt)'),
   BlockDef(
-      id: 'event.every', kind: BlockKind.event, category: 'Events', icon: '⏱', label: 'Every {seconds} seconds', code: '',
-      slots: [SlotDef('seconds', SlotType.number, 1)], callback: 'onUpdate(dt)'),
+      id: 'event.start', kind: BlockKind.event, category: 'Events', icon: '⚡', label: 'When this appears', code: '', callback: 'onStart()',
+      searchWords: ['start', 'game starts', 'begin', 'spawned', 'created']),
   BlockDef(
-      id: 'event.action', kind: BlockKind.event, category: 'Events', icon: '⚡', label: 'When {action} is pressed',
-      code: 'Input.actionPressed({action})', slots: [SlotDef('action', SlotType.action, 'jump')], callback: 'onUpdate(dt)'),
+      id: 'event.frame', kind: BlockKind.event, category: 'Events', icon: '⚡', label: 'Always', code: '', callback: 'onUpdate(dt)',
+      searchWords: ['every frame', 'update', 'forever', 'loop']),
   BlockDef(
-      id: 'event.key', kind: BlockKind.event, category: 'Events', icon: '⌨', label: 'When key {key} is pressed',
-      code: 'Input.pressed({key})', slots: [SlotDef('key', SlotType.key, 'Space')], callback: 'onUpdate(dt)'),
+      id: 'event.every', kind: BlockKind.event, category: 'Events', icon: '⏱', label: 'Every {seconds}', code: '',
+      slots: [_seconds], callback: 'onUpdate(dt)', searchWords: ['timer', 'repeat', 'interval']),
+  BlockDef(
+      id: 'event.action', kind: BlockKind.event, category: 'Events', icon: '⚡', label: 'When the {action} button is pressed',
+      code: 'Input.actionPressed({action})', slots: [SlotDef('action', SlotType.action, defaultValue: 'jump', label: 'button')], callback: 'onUpdate(dt)',
+      searchWords: ['input', 'press', 'action']),
+  BlockDef(
+      id: 'event.key', kind: BlockKind.event, category: 'Events', icon: '⌨', label: 'When the {key} key is pressed',
+      code: 'Input.pressed({key})', slots: [SlotDef('key', SlotType.key, defaultValue: 'Space', label: 'key')], callback: 'onUpdate(dt)',
+      searchWords: ['keyboard', 'press']),
   BlockDef(
       id: 'event.click', kind: BlockKind.event, category: 'Events', icon: '👆', label: 'When anywhere on the screen is clicked or tapped',
-      code: 'Input.click', callback: 'onUpdate(dt)'),
+      code: 'Input.click', callback: 'onUpdate(dt)', searchWords: ['tap', 'mouse', 'touch']),
   BlockDef(
       id: 'event.clicked', kind: BlockKind.event, category: 'Events', icon: '👆', label: 'When this is clicked or tapped',
       code: 'self.clicked', callback: 'onUpdate(dt)', twoDOnly: true,
-      help: "Works with a mouse or a finger. For menu buttons, use a UI Button and 'When UI button … is pressed'."),
+      help: "Works with a mouse or a finger. For menu buttons, use 'When menu button … is clicked'.",
+      searchWords: ['tap', 'mouse', 'touch']),
   // Written by the generator itself (rows_generator.dart): it remembers whether it was on screen.
   BlockDef(
       id: 'event.leaves', kind: BlockKind.event, category: 'Events', icon: '⇱', label: 'When it leaves the screen ({side})', code: '',
       slots: [_side], callback: 'onUpdate(dt)', twoDOnly: true,
-      help: 'Needs a Camera 2D in the scene.\nRuns once, as it goes out of view, after it has been seen. To clean up objects that may never be seen, use "It is off the screen".'),
+      help: 'Needs a Camera 2D in the scene.\nRuns once, as it goes out of view, after it has been seen. To clean up objects that may never be seen, use "It is off the screen".',
+      searchWords: ['off screen', 'exit', 'out of view']),
   BlockDef(
-      id: 'event.actionOrTap', kind: BlockKind.event, category: 'Events', icon: '👆', label: 'When {action} is pressed or the screen is tapped',
-      code: 'Input.actionPressed({action}) || Input.click', slots: [SlotDef('action', SlotType.action, 'jump')], callback: 'onUpdate(dt)'),
+      id: 'event.actionOrTap', kind: BlockKind.event, category: 'Events', icon: '👆', label: 'When the {action} button is pressed or the screen is tapped',
+      code: 'Input.actionPressed({action}) || Input.click', slots: [SlotDef('action', SlotType.action, defaultValue: 'jump', label: 'button')],
+      callback: 'onUpdate(dt)', searchWords: ['input', 'click', 'flap']),
   BlockDef(
-      id: 'event.touched', kind: BlockKind.event, category: 'Events', icon: '⚡', label: 'When touched by {who}', code: '{who}',
-      slots: [SlotDef('who', SlotType.entityFilter, {'kind': 'tag', 'value': 'player'})], callback: 'onTriggerEnter(other)', twoDOnly: true),
+      id: 'event.touched', kind: BlockKind.event, category: 'Events', icon: '⚡', label: 'When it touches {who}', code: '{who}',
+      slots: [SlotDef('who', SlotType.entityFilter, defaultValue: {'kind': 'tag', 'value': 'player'}, label: 'who')],
+      callback: 'onTriggerEnter(other)', twoDOnly: true, searchWords: ['touched by', 'collide', 'collision', 'hit', 'trigger', 'overlap']),
   BlockDef(
       id: 'event.reaches', kind: BlockKind.event, category: 'Events', icon: '⚡', label: 'When {value} reaches {target}',
       code: '{value} >= {target}',
-      slots: [SlotDef('value', SlotType.valueRef, {'logic': 'score'}), SlotDef('target', SlotType.expression, 10)],
-      callback: 'onUpdate(dt)'),
+      slots: [
+        SlotDef('value', SlotType.valueRef, defaultValue: {'logic': 'score'}, label: _value),
+        SlotDef('target', SlotType.expression, defaultValue: 10, label: _value),
+      ],
+      callback: 'onUpdate(dt)', searchWords: ['goal', 'target']),
   // Written by the generator itself (rows_generator.dart): it remembers the value between frames.
   BlockDef(
       id: 'event.stateBecomes', kind: BlockKind.event, category: 'Events', icon: '⇄', label: 'When {value} switches to {state}', code: '',
       slots: [_stateValue, _stateOption], callback: 'onUpdate(dt)',
-      help: 'Runs once, on the frame the value becomes this state (and on the first frame if it already is).'),
+      help: 'Runs once, on the frame the value becomes this state (and on the first frame if it already is).',
+      searchWords: ['state', 'changes']),
   BlockDef(
       id: 'event.damaged', kind: BlockKind.event, category: 'Events', icon: '💥', label: 'When it gets hurt', code: '',
-      callback: 'onDamaged(amount, source)', requires: ['HealthComponent']),
+      callback: 'onDamaged(amount, source)', requires: ['HealthComponent'], searchWords: ['damage', 'hit']),
   BlockDef(
       id: 'event.dies', kind: BlockKind.event, category: 'Events', icon: '💀', label: 'When its health runs out', code: '',
       callback: 'onDeath(killer)', requires: ['HealthComponent'],
       help: 'An object whose Health has Remove On Death off stays in the game (Health added by blocks to a player has it off): '
-          'choose what happens, like Restart the game. Otherwise it is removed.'),
+          'choose what happens, like Restart the level. Otherwise it is removed.',
+      searchWords: ['die', 'death', 'dead', 'killed']),
   // Runs after the Platformer Controller moved (rows_generator.dart), only with 'Run and jump' in the logic.
   BlockDef(
       id: 'event.jumps', kind: BlockKind.event, category: 'Events', icon: '⤒', label: 'When it jumps', code: '_ctlJumped',
       callback: 'onUpdate(dt)', requires: ['CharacterController2DComponent']),
   BlockDef(
-      id: 'event.button', kind: BlockKind.event, category: 'Events', icon: '🔘', label: 'When UI button {name} is pressed',
-      code: 'action == {name}', slots: [SlotDef('name', SlotType.text, 'start')], callback: 'onUIAction(action)'),
+      id: 'event.button', kind: BlockKind.event, category: 'Events', icon: '🔘', label: 'When menu button {name} is clicked',
+      code: 'action == {name}', slots: [SlotDef('name', SlotType.text, defaultValue: 'start', label: 'button name')], callback: 'onUIAction(action)',
+      searchWords: ['UI', 'button', 'menu', 'press']),
 
   // --- Conditions
   // Blocks that read a component check it is there first: a missing one (the
   // Doctor reports it) must not stop the rest of the frame, controls included.
   BlockDef(
       id: 'cond.compare', kind: BlockKind.condition, category: 'Conditions', icon: '?', label: '{a} {op} {b}', code: '{a} {op} {b}',
-      slots: [SlotDef('a', SlotType.expression, {'logic': 'score'}), SlotDef('op', SlotType.choice, '>=', _ops), SlotDef('b', SlotType.expression, 10)]),
+      slots: [
+        SlotDef('a', SlotType.expression, defaultValue: {'logic': 'score'}, label: _value),
+        SlotDef('op', SlotType.choice, defaultValue: '>=', label: 'is…', choiceLabels: _ops),
+        SlotDef('b', SlotType.expression, defaultValue: 10, label: _value),
+      ],
+      searchWords: ['if', 'compare', 'equals', 'greater', 'less', 'more']),
   BlockDef(
       id: 'cond.stateIs', kind: BlockKind.condition, category: 'Conditions', icon: '⇄', label: '{value} {is} {state}', code: '',
       variantSlot: 'is',
       variants: {'is': '{value} == {state}', 'is not': '{value} != {state}'},
-      slots: [_stateValue, SlotDef('is', SlotType.choice, 'is', ['is', 'is not']), _stateOption],
-      trayText: '[value] is / is not [state]'),
+      slots: [_stateValue, SlotDef('is', SlotType.choice, defaultValue: 'is', label: 'is…', choiceLabels: {'is': 'is', 'is not': 'is not'}), _stateOption],
+      trayText: '[value] is / is not [state]', searchWords: ['state', 'if']),
   BlockDef(
       id: 'cond.offScreen', kind: BlockKind.condition, category: 'Conditions', icon: '⇱', label: 'It is off the screen ({side})', code: '',
       variantSlot: 'side', variants: _offScreenCode, slots: [_side], twoDOnly: true,
-      help: 'Needs a Camera 2D in the scene.\nTrue every frame its whole box is out of view: good for removing objects that have gone. To act once as it goes, use "When it leaves the screen".'),
+      help: 'Needs a Camera 2D in the scene.\nTrue every frame its whole box is out of view: good for removing objects that have gone. To act once as it goes, use "When it leaves the screen".',
+      searchWords: ['off screen', 'visible', 'out of view']),
   BlockDef(
-      id: 'cond.chance', kind: BlockKind.condition, category: 'Conditions', icon: '🎲', label: '{percent}% chance',
-      code: 'chance({percent} / 100)', slots: [SlotDef('percent', SlotType.number, 50)]),
+      id: 'cond.chance', kind: BlockKind.condition, category: 'Conditions', icon: '🎲', label: 'With a {percent}% chance',
+      code: 'chance({percent} / 100)', slots: [SlotDef('percent', SlotType.number, defaultValue: 50, label: 'percent')],
+      searchWords: ['random', 'probability', 'percent']),
   BlockDef(
-      id: 'cond.tagged', kind: BlockKind.condition, category: 'Conditions', icon: '🏷', label: '{who} has tag {tag}',
-      code: '{who}.hasTag({tag})', slots: [_who, SlotDef('tag', SlotType.tag, 'player')]),
+      id: 'cond.tagged', kind: BlockKind.condition, category: 'Conditions', icon: '🏷', label: '{who} is tagged {tag}',
+      code: '{who}.hasTag({tag})', slots: [_who, SlotDef('tag', SlotType.tag, defaultValue: 'player', label: 'tag')], searchWords: ['has tag', 'tag']),
   BlockDef(
-      id: 'cond.grounded', kind: BlockKind.condition, category: 'Conditions', icon: '⏚', label: 'Is on the ground',
-      code: '(self.has("controller") && self.controller.grounded)', requires: ['CharacterController2DComponent'], twoDOnly: true),
+      id: 'cond.grounded', kind: BlockKind.condition, category: 'Conditions', icon: '⏚', label: 'It is on the ground',
+      code: '(self.has("controller") && self.controller.grounded)', requires: ['CharacterController2DComponent'], twoDOnly: true,
+      searchWords: ['grounded', 'floor', 'standing']),
   BlockDef(
       id: 'cond.running', kind: BlockKind.condition, category: 'Conditions', icon: '🏃', label: 'It is running',
-      code: '(self.has("controller") && self.controller.velocity.x.abs() > 20)', requires: ['CharacterController2DComponent']),
+      code: '(self.has("controller") && self.controller.velocity.x.abs() > 20)', requires: ['CharacterController2DComponent'], searchWords: ['moving']),
   BlockDef(
       id: 'cond.inAir', kind: BlockKind.condition, category: 'Conditions', icon: '⤒', label: 'It is in the air',
-      code: '(self.has("controller") && !self.controller.grounded)', requires: ['CharacterController2DComponent'], twoDOnly: true),
+      code: '(self.has("controller") && !self.controller.grounded)', requires: ['CharacterController2DComponent'], twoDOnly: true,
+      searchWords: ['jumping', 'falling']),
   BlockDef(
       id: 'cond.walking', kind: BlockKind.condition, category: 'Conditions', icon: '🚶', label: 'It is walking',
-      code: '(self.has("mover") && self.mover.moving)', requires: ['TopDownController2DComponent']),
+      code: '(self.has("mover") && self.mover.moving)', requires: ['TopDownController2DComponent'], searchWords: ['moving']),
 
   // --- Actions: values
   BlockDef(
-      id: 'act.set', kind: BlockKind.action, category: 'Values', icon: '=', label: 'Set {target} to {value}', code: '{target} = {value};',
-      slots: [SlotDef('target', SlotType.valueRef, {'logic': 'score'}), SlotDef('value', SlotType.expression, 0)]),
+      id: 'act.set', kind: BlockKind.action, category: 'Change values', icon: '=', label: 'Set {target} to {value}', code: '{target} = {value};',
+      slots: [
+        SlotDef('target', SlotType.valueRef, defaultValue: {'logic': 'score'}, label: _value),
+        SlotDef('value', SlotType.expression, defaultValue: 0, label: _value),
+      ],
+      searchWords: ['assign', 'change', 'variable']),
   BlockDef(
-      id: 'act.add', kind: BlockKind.action, category: 'Values', icon: '+', label: 'Add {amount} to {target}', code: '{target} += {amount};',
-      slots: [SlotDef('amount', SlotType.expression, 1), SlotDef('target', SlotType.valueRef, {'logic': 'score'})]),
+      id: 'act.add', kind: BlockKind.action, category: 'Change values', icon: '+', label: 'Add {amount} to {target}', code: '{target} += {amount};',
+      slots: [
+        SlotDef('amount', SlotType.expression, defaultValue: 1, label: 'amount'),
+        SlotDef('target', SlotType.valueRef, defaultValue: {'logic': 'score'}, label: _value),
+      ],
+      searchWords: ['increase', 'plus', 'increment']),
   BlockDef(
-      id: 'act.subtract', kind: BlockKind.action, category: 'Values', icon: '−', label: 'Take {amount} from {target}', code: '{target} -= {amount};',
-      slots: [SlotDef('amount', SlotType.expression, 1), SlotDef('target', SlotType.valueRef, {'logic': 'score'})]),
+      id: 'act.subtract', kind: BlockKind.action, category: 'Change values', icon: '−', label: 'Take {amount} from {target}',
+      code: '{target} -= {amount};',
+      slots: [
+        SlotDef('amount', SlotType.expression, defaultValue: 1, label: 'amount'),
+        SlotDef('target', SlotType.valueRef, defaultValue: {'logic': 'score'}, label: _value),
+      ],
+      searchWords: ['decrease', 'minus', 'subtract']),
   BlockDef(
-      id: 'act.raiseTo', kind: BlockKind.action, category: 'Values', icon: '⤒', label: "Raise {target} to {value} if it's higher",
+      id: 'act.raiseTo', kind: BlockKind.action, category: 'Change values', icon: '⤒', label: "Raise {target} to {value} if it's higher",
       code: '{target} = max({target}, {value});',
-      slots: [SlotDef('target', SlotType.valueRef, {'game': 'best'}), SlotDef('value', SlotType.expression, {'game': 'score'})],
-      help: 'Keeps the bigger of the two, like a best score.'),
+      slots: [
+        SlotDef('target', SlotType.valueRef, defaultValue: {'game': 'best'}, label: _value),
+        SlotDef('value', SlotType.expression, defaultValue: {'game': 'score'}, label: _value),
+      ],
+      help: 'Keeps the bigger of the two, like a best score.', searchWords: ['max', 'best', 'high score']),
   BlockDef(
-      id: 'act.lowerTo', kind: BlockKind.action, category: 'Values', icon: '⤓', label: "Lower {target} to {value} if it's lower",
+      id: 'act.lowerTo', kind: BlockKind.action, category: 'Change values', icon: '⤓', label: "Lower {target} to {value} if it's lower",
       code: '{target} = min({target}, {value});',
-      slots: [SlotDef('target', SlotType.valueRef, {'game': 'best'}), SlotDef('value', SlotType.expression, {'game': 'score'})],
-      help: 'Keeps the smaller of the two, like a best time.'),
+      slots: [
+        SlotDef('target', SlotType.valueRef, defaultValue: {'game': 'best'}, label: _value),
+        SlotDef('value', SlotType.expression, defaultValue: {'game': 'score'}, label: _value),
+      ],
+      help: 'Keeps the smaller of the two, like a best time.', searchWords: ['min', 'best time']),
   BlockDef(
-      id: 'act.addPerSecond', kind: BlockKind.action, category: 'Values', icon: '+', label: 'Change {target} by {amount} per second',
+      id: 'act.addPerSecond', kind: BlockKind.action, category: 'Change values', icon: '+', label: 'Change {target} by {amount} per second',
       code: '{target} += {amount} * dt;',
-      slots: [SlotDef('target', SlotType.valueRef, {'logic': 'score'}), SlotDef('amount', SlotType.expression, 1)], needsDt: true),
+      slots: [
+        SlotDef('target', SlotType.valueRef, defaultValue: {'logic': 'score'}, label: _value),
+        SlotDef('amount', SlotType.expression, defaultValue: 1, label: 'amount'),
+      ],
+      needsDt: true, searchWords: ['over time', 'timer']),
   // The old save blocks: a game value "Saved on this device" does this without blocks.
   BlockDef(
-      id: 'act.save', kind: BlockKind.action, category: 'Values', icon: '💾', label: 'Remember {value} on this device as {key}',
+      id: 'act.save', kind: BlockKind.action, category: 'Change values', icon: '💾', label: 'Remember {value} on this device as {key}',
       code: 'saveValue({key}, {value});',
-      slots: [SlotDef('value', SlotType.expression, {'logic': 'score'}), SlotDef('key', SlotType.text, 'best')]),
+      slots: [
+        SlotDef('value', SlotType.expression, defaultValue: {'logic': 'score'}, label: _value),
+        SlotDef('key', SlotType.text, defaultValue: 'best', label: 'key name'),
+      ],
+      searchWords: ['save', 'store']),
   BlockDef(
-      id: 'val.saved', kind: BlockKind.value, category: 'Values', icon: '💾', label: 'Remembered {key} (or {fallback})',
-      code: 'loadValue({key}, {fallback})', slots: [SlotDef('key', SlotType.text, 'best'), SlotDef('fallback', SlotType.expression, 0)]),
+      id: 'val.saved', kind: BlockKind.value, category: 'Change values', icon: '💾', label: 'Remembered {key} (or {fallback})',
+      code: 'loadValue({key}, {fallback})',
+      slots: [
+        SlotDef('key', SlotType.text, defaultValue: 'best', label: 'key name'),
+        SlotDef('fallback', SlotType.expression, defaultValue: 0, label: _value),
+      ],
+      searchWords: ['load', 'saved']),
 
   // --- Health: every block checks the object has Health, so one without
   // it is simply not hurt. Hurting "other" counts this object as the source:
@@ -288,17 +391,25 @@ const List<BlockDef> _friendly = [
   BlockDef(
       id: 'act.damage', kind: BlockKind.action, category: 'Health', icon: '💥', label: 'Hurt {who} by {amount}',
       code: 'if ({who}.has("Health")) {who}.health.damage({amount});',
-      slots: [_whoOther, SlotDef('amount', SlotType.expression, 1)],
-      help: 'Not while it is invulnerable (just hurt), and never an object on the same team (Health → Team).'),
+      slots: [_whoOther, SlotDef('amount', SlotType.expression, defaultValue: 1, label: 'amount')],
+      help: 'Not while it is invulnerable (just hurt), and never an object on the same team (Health → Team).',
+      searchWords: ['damage', 'attack', 'hit']),
   BlockDef(
       id: 'act.heal', kind: BlockKind.action, category: 'Health', icon: '❤', label: 'Heal {who} by {amount}',
-      code: 'if ({who}.has("Health")) {who}.health.heal({amount});', slots: [_who, SlotDef('amount', SlotType.expression, 1)]),
+      code: 'if ({who}.has("Health")) {who}.health.heal({amount});', slots: [_who, SlotDef('amount', SlotType.expression, defaultValue: 1, label: 'amount')],
+      searchWords: ['restore']),
+  // "this object's" reads better than "this's" here.
   BlockDef(
       id: 'act.defeat', kind: BlockKind.action, category: 'Health', icon: '💀', label: "Take all of {who}'s health",
-      code: 'if ({who}.has("Health")) {who}.health.kill();', slots: [_whoOther],
-      help: 'Even while it is invulnerable, and whatever its team.'),
-  BlockDef(id: 'val.health', kind: BlockKind.value, category: 'Health', icon: '❤', label: 'Health of {who}', code: '{who}.hp', slots: [_who]),
-  BlockDef(id: 'val.maxHealth', kind: BlockKind.value, category: 'Health', icon: '❤', label: 'Most health of {who}', code: '{who}.maxHp', slots: [_who]),
+      code: 'if ({who}.has("Health")) {who}.health.kill();',
+      slots: [SlotDef('who', SlotType.who, defaultValue: 'other', label: 'who', choiceLabels: {'self': 'this object', 'other': 'the thing it touched'})],
+      help: 'Even while it is invulnerable, and whatever its team.', searchWords: ['kill', 'die', 'defeat']),
+  BlockDef(
+      id: 'val.health', kind: BlockKind.value, category: 'Health', icon: '❤', label: 'Health of {who}', code: '{who}.hp', slots: [_who],
+      searchWords: ['hp']),
+  BlockDef(
+      id: 'val.maxHealth', kind: BlockKind.value, category: 'Health', icon: '❤', label: 'Most health of {who}', code: '{who}.maxHp', slots: [_who],
+      searchWords: ['max hp', 'maximum']),
 
   // --- Actions: movement
   // The two controls blocks only collect input in their row; the generator
@@ -315,16 +426,20 @@ const List<BlockDef> _friendly = [
             '_ctlJumpHeld = Input.action("jump") || Input.action("up");\n'
             '_ctlJumpPressed = Input.actionPressed("jump") || Input.actionPressed("up");',
       },
-      slots: [SlotDef('jump', SlotType.choice, 'Space, W or ↑', ['Space', 'Space, W or ↑'])],
+      slots: [
+        SlotDef('jump', SlotType.choice, defaultValue: 'Space, W or ↑', label: 'jump keys', choiceLabels: {'Space': 'Space', 'Space, W or ↑': 'Space, W or ↑'}),
+      ],
       requires: ['CharacterController2DComponent'], twoDOnly: true,
-      help: "← → or A D to run. On phones: the on-screen joystick and Jump button.\nSpeed and jump height are set in the controller's Inspector card."),
+      help: "← → or A D to run. On phones: the on-screen joystick and Jump button.\nSpeed and jump height are set in the controller's Inspector card.",
+      searchWords: ['player', 'controls', 'platformer']),
   BlockDef(
       id: 'act.topDownControls', kind: BlockKind.action, category: 'Movement', icon: '🚶', label: 'Walk with the arrow keys or WASD',
       code: '_ctlWalk = Input.move;', requires: ['TopDownController2DComponent'], twoDOnly: true,
-      help: "Arrow keys or W A S D to walk. On phones: the on-screen joystick.\nSpeed is set in the controller's Inspector card."),
+      help: "Arrow keys or W A S D to walk. On phones: the on-screen joystick.\nSpeed is set in the controller's Inspector card.",
+      searchWords: ['player', 'controls', 'top-down']),
   BlockDef(
       id: 'act.moveWithKeys', kind: BlockKind.action, category: 'Movement', icon: '✥',
-      label: 'Move with the arrow keys at {speed} pixels a second ({axes})',
+      label: 'Move with the arrow keys at {speed} ({axes})',
       code: '',
       variantSlot: 'axes',
       variants: {
@@ -333,13 +448,18 @@ const List<BlockDef> _friendly = [
         'up and down only': 'self.y += Input.direction.y * {speed} * dt;',
       },
       slots: [
-        SlotDef('speed', SlotType.expression, 200),
-        SlotDef('axes', SlotType.choice, 'in any direction', ['in any direction', 'left and right only', 'up and down only']),
+        SlotDef('speed', SlotType.expression, defaultValue: 200, label: 'speed', unit: 'pixels a second', unitOne: 'pixel a second'),
+        SlotDef('axes', SlotType.choice, defaultValue: 'in any direction', label: 'directions', choiceLabels: {
+          'in any direction': 'in any direction',
+          'left and right only': 'left and right only',
+          'up and down only': 'up and down only',
+        }),
       ],
       needsDt: true, twoDOnly: true,
-      help: 'Arrow keys or W A S D, or the on-screen joystick on phones. It goes through walls: for walls, use a controller.'),
+      help: 'Arrow keys or W A S D, or the on-screen joystick on phones. It goes through walls: for walls, use a controller.',
+      searchWords: ['keyboard', 'controls', 'player']),
   BlockDef(
-      id: 'act.dirMove', kind: BlockKind.action, category: 'Movement', icon: '→', label: 'Keep moving {direction} at {speed} pixels a second',
+      id: 'act.dirMove', kind: BlockKind.action, category: 'Movement', icon: '→', label: 'Keep moving {direction} at {speed}',
       code: '',
       variantSlot: 'direction',
       variants: {
@@ -348,64 +468,96 @@ const List<BlockDef> _friendly = [
         'up': 'self.y -= {speed} * dt;',
         'down': 'self.y += {speed} * dt;',
       },
-      slots: [SlotDef('direction', SlotType.choice, 'left', ['left', 'right', 'up', 'down']), SlotDef('speed', SlotType.expression, 100)],
-      needsDt: true, twoDOnly: true),
+      slots: [
+        SlotDef('direction', SlotType.choice, defaultValue: 'left', label: 'direction', choiceLabels: {'left': 'left', 'right': 'right', 'up': 'up', 'down': 'down'}),
+        _speed,
+      ],
+      needsDt: true, twoDOnly: true, searchWords: ['scroll', 'direction']),
   BlockDef(
-      id: 'act.setPos', kind: BlockKind.action, category: 'Movement', icon: '⌖', label: 'Set position to {x}, {y}',
-      code: 'self.x = {x}; self.y = {y};', slots: [SlotDef('x', SlotType.expression, 0), SlotDef('y', SlotType.expression, 0)]),
+      id: 'act.setPos', kind: BlockKind.action, category: 'Movement', icon: '⌖', label: 'Place it at x {x}, y {y}',
+      code: 'self.x = {x}; self.y = {y};',
+      slots: [SlotDef('x', SlotType.expression, defaultValue: 0, label: _value), SlotDef('y', SlotType.expression, defaultValue: 0, label: _value)],
+      searchWords: ['set position', 'teleport', 'move to', 'position']),
   BlockDef(
       id: 'act.move', kind: BlockKind.action, category: 'Movement', icon: '↘', label: 'Move {x} across and {y} down each second',
       code: 'self.x += {x} * dt; self.y += {y} * dt;',
-      slots: [SlotDef('x', SlotType.expression, 100), SlotDef('y', SlotType.expression, 0)], needsDt: true),
+      slots: [SlotDef('x', SlotType.expression, defaultValue: 100, label: 'pixels'), SlotDef('y', SlotType.expression, defaultValue: 0, label: 'pixels')],
+      needsDt: true, searchWords: ['velocity', 'speed']),
   BlockDef(
       id: 'act.faceRun', kind: BlockKind.action, category: 'Movement', icon: '⇆', label: "Face the way it's running",
       code: 'if (self.has("controller") && self.has("sprite") && self.controller.velocity.x.abs() > 1) self.sprite.flipX = self.controller.velocity.x < 0;',
-      requires: ['CharacterController2DComponent', 'FlameSpriteComponent']),
+      requires: ['CharacterController2DComponent', 'FlameSpriteComponent'], searchWords: ['flip', 'turn']),
 
   // --- Actions: look and sound
   BlockDef(
-      id: 'act.text', kind: BlockKind.action, category: 'Look and sound', icon: 'T', label: 'Set text of {entityName} to {text}',
+      id: 'act.text', kind: BlockKind.action, category: 'Look and sound', icon: 'T', label: 'Show {text} in {entityName}',
       code: 'setText({entityName}, {text});',
-      slots: [SlotDef('entityName', SlotType.entityName, 'ScoreText'), SlotDef.textFirst('text', {'text': 'Hello'})]),
+      slots: [
+        SlotDef('entityName', SlotType.entityName, defaultValue: 'ScoreText', label: 'text object'),
+        SlotDef('text', SlotType.expression, defaultValue: {'text': 'Hello'}, label: 'text', textFirst: true),
+      ],
+      searchWords: ['set text', 'label', 'display', 'write']),
   BlockDef(
       id: 'act.sound', kind: BlockKind.action, category: 'Look and sound', icon: '♪', label: 'Play sound {sound} at volume {volume}',
       code: 'playSound({sound}, volume: {volume});',
-      slots: [SlotDef('sound', SlotType.sound, 'coin'), SlotDef('volume', SlotType.number, 1)]),
+      slots: [SlotDef('sound', SlotType.sound, defaultValue: 'coin', label: 'sound'), SlotDef('volume', SlotType.number, defaultValue: 1, label: 'volume')],
+      searchWords: ['audio', 'sfx', 'noise']),
   BlockDef(
       id: 'act.anim', kind: BlockKind.action, category: 'Look and sound', icon: '▶', label: 'Play animation {clip}',
-      code: 'if (self.has("animator")) self.animator.play({clip});', slots: [SlotDef('clip', SlotType.animationClip, 'idle')], requires: ['SpriteAnimatorComponent']),
+      code: 'if (self.has("animator")) self.animator.play({clip});', slots: [SlotDef('clip', SlotType.animationClip, defaultValue: 'idle', label: 'animation')],
+      requires: ['SpriteAnimatorComponent'], searchWords: ['sprite', 'clip']),
 
   // --- Actions: objects and game flow
   BlockDef(
-      id: 'act.spawn', kind: BlockKind.action, category: 'Objects', icon: '✚', label: 'Spawn {template} at {x}, {y}',
+      id: 'act.spawn', kind: BlockKind.action, category: 'Objects', icon: '✚', label: 'Make a copy of {template} at x {x}, y {y}',
       code: 'spawn({template}, vec({x}, {y}));',
-      slots: [SlotDef('template', SlotType.spawnTemplate, 'Bullet'), SlotDef('x', SlotType.expression, 0), SlotDef('y', SlotType.expression, 0)]),
-  BlockDef(id: 'act.destroy', kind: BlockKind.action, category: 'Objects', icon: '✕', label: 'Destroy {who}', code: 'destroy({who});', slots: [_who]),
+      slots: [
+        SlotDef('template', SlotType.spawnTemplate, defaultValue: 'Bullet', label: 'object'),
+        SlotDef('x', SlotType.expression, defaultValue: 0, label: _value),
+        SlotDef('y', SlotType.expression, defaultValue: 0, label: _value),
+      ],
+      searchWords: ['spawn', 'create', 'clone', 'new object']),
+  BlockDef(
+      id: 'act.destroy', kind: BlockKind.action, category: 'Objects', icon: '✕', label: 'Remove {who}', code: 'destroy({who});', slots: [_who],
+      searchWords: ['destroy', 'delete', 'kill']),
   BlockDef(
       id: 'act.setState', kind: BlockKind.action, category: 'Game flow', icon: '⇄', label: 'Switch {value} to {state}', code: '{value} = {state};',
-      slots: [_stateValue, _stateOption]),
-  BlockDef(id: 'act.restart', kind: BlockKind.action, category: 'Game flow', icon: '↺', label: 'Restart the game', code: 'restart();'),
+      slots: [_stateValue, _stateOption], searchWords: ['state', 'change']),
+  BlockDef(
+      id: 'act.restart', kind: BlockKind.action, category: 'Game flow', icon: '↺', label: 'Restart the level', code: 'restart();',
+      searchWords: ['restart game', 'reset', 'reload', 'retry']),
   BlockDef(
       id: 'act.level', kind: BlockKind.action, category: 'Game flow', icon: '🚪', label: 'Go to level {level}', code: 'loadLevel({level});',
-      slots: [SlotDef('level', SlotType.text, 'Level 2')]),
+      slots: [SlotDef('level', SlotType.text, defaultValue: 'Level 2', label: 'level')], searchWords: ['scene', 'load']),
   BlockDef(
-      id: 'act.wait', kind: BlockKind.action, category: 'Game flow', icon: '⏳', label: 'Wait {seconds} seconds ({mode})', code: '',
-      slots: [SlotDef('seconds', SlotType.number, 1), SlotDef('mode', SlotType.choice, 'ignore', ['ignore', 'restart'])]),
+      id: 'act.wait', kind: BlockKind.action, category: 'Game flow', icon: '⏳', label: 'Wait {seconds} ({mode})', code: '',
+      slots: [
+        _seconds,
+        SlotDef('mode', SlotType.choice, defaultValue: 'ignore', label: 'repeats', choiceLabels: {'ignore': 'ignore repeats', 'restart': 'start over on repeat'}),
+      ],
+      searchWords: ['delay', 'timer', 'after', 'pause']),
   BlockDef(
       id: 'act.code', kind: BlockKind.action, category: 'Custom code', icon: '{}', label: 'Custom code {code}', code: '{code}',
-      slots: [SlotDef('code', SlotType.code, 'print("hello");')],
-      help: "Ember Script, run where the row is. return; skips the rest of this logic's frame, including controls."),
+      slots: [SlotDef('code', SlotType.code, defaultValue: 'print("hello");', label: 'code')],
+      help: "Ember Script, run where the row is. return; skips the rest of this logic's frame, including controls.", searchWords: ['script']),
 
   // --- Values
   BlockDef(
-      id: 'val.random', kind: BlockKind.value, category: 'Numbers', icon: '🎲', label: 'Random number from {a} to {b}',
-      code: 'randomRange({a}, {b})', slots: [SlotDef('a', SlotType.expression, 0), SlotDef('b', SlotType.expression, 10)]),
-  BlockDef(id: 'val.selfX', kind: BlockKind.value, category: 'Numbers', icon: 'x', label: 'My x', code: 'self.x'),
-  BlockDef(id: 'val.selfY', kind: BlockKind.value, category: 'Numbers', icon: 'y', label: 'My y', code: 'self.y'),
+      id: 'val.random', kind: BlockKind.value, category: 'Numbers and info', icon: '🎲', label: 'Random number from {a} to {b}',
+      code: 'randomRange({a}, {b})',
+      slots: [SlotDef('a', SlotType.expression, defaultValue: 0, label: _value), SlotDef('b', SlotType.expression, defaultValue: 10, label: _value)],
+      searchWords: ['dice', 'chance']),
   BlockDef(
-      id: 'val.count', kind: BlockKind.value, category: 'Numbers', icon: '#', label: 'Number of {tag} objects',
-      code: 'findAll({tag}).length', slots: [SlotDef('tag', SlotType.tag, 'coin')]),
+      id: 'val.selfX', kind: BlockKind.value, category: 'Numbers and info', icon: 'x', label: 'My x position', code: 'self.x', searchWords: ['position']),
+  BlockDef(
+      id: 'val.selfY', kind: BlockKind.value, category: 'Numbers and info', icon: 'y', label: 'My y position', code: 'self.y', searchWords: ['position']),
+  BlockDef(
+      id: 'val.count', kind: BlockKind.value, category: 'Numbers and info', icon: '#', label: 'Number of {tag} objects',
+      code: 'findAll({tag}).length', slots: [SlotDef('tag', SlotType.tag, defaultValue: 'coin', label: 'tag')], searchWords: ['how many', 'count']),
 ];
+
+/// The tray category of blocks made from the Ember Script reference.
+const String autoCategory = 'Everything else (code)';
 
 class BlockCatalog {
   static final BlockCatalog instance = BlockCatalog._();
@@ -457,7 +609,7 @@ class BlockCatalog {
       if (e.name == 'logicRan') continue;
       if (!e.isMethod) {
         out.add(BlockDef(
-            id: 'auto.${e.name}', kind: BlockKind.value, category: 'All of Ember Script', icon: '·', label: e.signature, code: e.name, auto: true));
+            id: 'auto.${e.name}', kind: BlockKind.value, category: autoCategory, icon: '·', label: e.signature, code: e.name, auto: true, doc: firstSentence(e.doc)));
         continue;
       }
       final slots = <SlotDef>[];
@@ -465,7 +617,7 @@ class BlockCatalog {
       for (final p in _params(e.signature)) {
         if (p.contains(':') || p.contains('...')) continue; // named / optional extras keep their defaults
         if (p.contains('(') || p.contains('{')) {
-          slots.add(const SlotDef('code', SlotType.code, '() {}'));
+          slots.add(const SlotDef('code', SlotType.code, defaultValue: '() {}', label: 'code'));
           args.add('{code}');
           continue;
         }
@@ -474,21 +626,30 @@ class BlockCatalog {
         for (var i = 2; slots.any((s) => s.name == unique); i++) {
           unique = '$name$i';
         }
-        slots.add(SlotDef(unique, SlotType.expression, 0));
+        slots.add(SlotDef(unique, SlotType.expression, defaultValue: 0, label: unique));
         args.add('{$unique}');
       }
       out.add(BlockDef(
         id: 'auto.${e.name}',
         kind: BlockKind.action,
-        category: 'All of Ember Script',
+        category: autoCategory,
         icon: '·',
         label: '${e.name}(${[for (final s in slots) '{${s.name}}'].join(', ')})',
         code: '${e.name}(${args.join(', ')});',
         slots: slots,
         auto: true,
+        doc: firstSentence(e.doc),
       ));
     }
     return out;
+  }
+
+  /// The first sentence of [doc], on one line, ending with a full stop.
+  static String firstSentence(String doc) {
+    final one = doc.replaceAll(RegExp(r'\s+'), ' ').trim();
+    final end = RegExp(r'(?<!\b(e\.g|i\.e|etc))[.!?](?=\s+[A-Z("]|$)').firstMatch(one);
+    final s = end == null ? one : one.substring(0, end.start + 1);
+    return s.isEmpty || RegExp(r'[.!?]$').hasMatch(s) ? s : '$s.';
   }
 
   /// Splits `name(a, b, () { ... })` into its top-level parameters.

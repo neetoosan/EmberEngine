@@ -1,0 +1,601 @@
+{
+  "format": "ember-rows",
+  "version": 1,
+  "style": "rows",
+  "nextId": 57,
+  "values": [
+    {
+      "name": "gravity",
+      "type": "number",
+      "initial": 1500
+    },
+    {
+      "name": "flapVelocity",
+      "type": "number",
+      "initial": -430
+    },
+    {
+      "name": "maxFall",
+      "type": "number",
+      "initial": 620
+    },
+    {
+      "name": "groundY",
+      "type": "number",
+      "initial": 448
+    },
+    {
+      "name": "velocity",
+      "type": "number",
+      "initial": 0.0
+    },
+    {
+      "name": "alive",
+      "type": "flag",
+      "initial": true
+    },
+    {
+      "name": "hoverTime",
+      "type": "number",
+      "initial": 0.0
+    },
+    {
+      "name": "baseY",
+      "type": "number",
+      "initial": 0.0
+    }
+  ],
+  "rows": [
+    {
+      "id": "r5",
+      "event": {
+        "id": "b3",
+        "block": "event.start",
+        "args": {}
+      },
+      "conditions": [],
+      "anyOf": false,
+      "actions": [
+        {
+          "id": "b4",
+          "block": "act.set",
+          "args": {
+            "target": {
+              "logic": "baseY"
+            },
+            "value": {
+              "block": {
+                "id": "b2",
+                "block": "val.selfY",
+                "args": {}
+              }
+            }
+          }
+        }
+      ],
+      "otherwise": [],
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "r10",
+      "event": {
+        "id": "b6",
+        "block": "event.frame",
+        "args": {}
+      },
+      "conditions": [
+        {
+          "id": "b7",
+          "block": "cond.stateIs",
+          "args": {
+            "value": {
+              "game": "state"
+            },
+            "is": "is",
+            "state": "ready"
+          }
+        }
+      ],
+      "anyOf": false,
+      "actions": [
+        {
+          "id": "b8",
+          "block": "act.addPerSecond",
+          "args": {
+            "target": {
+              "logic": "hoverTime"
+            },
+            "amount": 1
+          }
+        },
+        {
+          "id": "b9",
+          "block": "act.setPos",
+          "args": {
+            "x": {
+              "block": {
+                "id": "b1",
+                "block": "val.selfX",
+                "args": {}
+              }
+            },
+            "y": {
+              "formula": "baseY + sin(hoverTime * 6) * 6"
+            }
+          }
+        }
+      ],
+      "otherwise": [],
+      "enabled": true,
+      "comment": "Hover while waiting"
+    },
+    {
+      "id": "r16",
+      "event": {
+        "id": "b11",
+        "block": "event.actionOrTap",
+        "args": {
+          "action": "jump"
+        }
+      },
+      "conditions": [
+        {
+          "id": "b12",
+          "block": "cond.compare",
+          "args": {
+            "a": {
+              "logic": "alive"
+            },
+            "op": "==",
+            "b": true
+          }
+        },
+        {
+          "id": "b13",
+          "block": "cond.stateIs",
+          "args": {
+            "value": {
+              "game": "state"
+            },
+            "is": "is not",
+            "state": "game over"
+          }
+        }
+      ],
+      "anyOf": false,
+      "actions": [
+        {
+          "id": "b14",
+          "block": "act.set",
+          "args": {
+            "target": {
+              "logic": "velocity"
+            },
+            "value": {
+              "logic": "flapVelocity"
+            }
+          }
+        },
+        {
+          "id": "b15",
+          "block": "act.sound",
+          "args": {
+            "sound": "jump",
+            "volume": 0.5
+          }
+        }
+      ],
+      "otherwise": [],
+      "enabled": true,
+      "comment": "Flap"
+    },
+    {
+      "id": "r21",
+      "event": {
+        "id": "b17",
+        "block": "event.frame",
+        "args": {}
+      },
+      "conditions": [
+        {
+          "id": "b18",
+          "block": "cond.stateIs",
+          "args": {
+            "value": {
+              "game": "state"
+            },
+            "is": "is not",
+            "state": "ready"
+          }
+        }
+      ],
+      "anyOf": false,
+      "actions": [
+        {
+          "id": "b19",
+          "block": "act.set",
+          "args": {
+            "target": {
+              "logic": "velocity"
+            },
+            "value": {
+              "formula": "min(velocity + gravity * dt, maxFall)"
+            }
+          }
+        },
+        {
+          "id": "b20",
+          "block": "act.move",
+          "args": {
+            "x": 0,
+            "y": {
+              "logic": "velocity"
+            }
+          }
+        }
+      ],
+      "otherwise": [],
+      "enabled": true,
+      "comment": "Gravity"
+    },
+    {
+      "id": "r26",
+      "event": {
+        "id": "b22",
+        "block": "event.frame",
+        "args": {}
+      },
+      "conditions": [
+        {
+          "id": "b23",
+          "block": "cond.compare",
+          "args": {
+            "a": {
+              "block": {
+                "id": "b2",
+                "block": "val.selfY",
+                "args": {}
+              }
+            },
+            "op": "<",
+            "b": -20
+          }
+        }
+      ],
+      "anyOf": false,
+      "actions": [
+        {
+          "id": "b24",
+          "block": "act.setPos",
+          "args": {
+            "x": {
+              "block": {
+                "id": "b1",
+                "block": "val.selfX",
+                "args": {}
+              }
+            },
+            "y": -20
+          }
+        },
+        {
+          "id": "b25",
+          "block": "act.set",
+          "args": {
+            "target": {
+              "logic": "velocity"
+            },
+            "value": 0
+          }
+        }
+      ],
+      "otherwise": [],
+      "enabled": true,
+      "comment": "Not above the sky"
+    },
+    {
+      "id": "r32",
+      "event": {
+        "id": "b27",
+        "block": "event.frame",
+        "args": {}
+      },
+      "conditions": [
+        {
+          "id": "b28",
+          "block": "cond.compare",
+          "args": {
+            "a": {
+              "formula": "self.y + 12"
+            },
+            "op": ">=",
+            "b": {
+              "logic": "groundY"
+            }
+          }
+        }
+      ],
+      "anyOf": false,
+      "actions": [
+        {
+          "id": "b29",
+          "block": "act.setPos",
+          "args": {
+            "x": {
+              "block": {
+                "id": "b1",
+                "block": "val.selfX",
+                "args": {}
+              }
+            },
+            "y": {
+              "formula": "groundY - 12"
+            }
+          }
+        },
+        {
+          "id": "b30",
+          "block": "act.set",
+          "args": {
+            "target": {
+              "logic": "velocity"
+            },
+            "value": 0
+          }
+        },
+        {
+          "id": "b31",
+          "block": "act.set",
+          "args": {
+            "target": {
+              "logic": "alive"
+            },
+            "value": false
+          }
+        }
+      ],
+      "otherwise": [],
+      "enabled": true,
+      "comment": "Landing on the ground is a crash"
+    },
+    {
+      "id": "r39",
+      "event": {
+        "id": "b33",
+        "block": "event.touched",
+        "args": {
+          "who": {
+            "kind": "name",
+            "value": "ScoreGate"
+          }
+        }
+      },
+      "conditions": [
+        {
+          "id": "b34",
+          "block": "cond.stateIs",
+          "args": {
+            "value": {
+              "game": "state"
+            },
+            "is": "is",
+            "state": "playing"
+          }
+        },
+        {
+          "id": "b35",
+          "block": "cond.compare",
+          "args": {
+            "a": {
+              "logic": "alive"
+            },
+            "op": "==",
+            "b": true
+          }
+        }
+      ],
+      "anyOf": false,
+      "actions": [
+        {
+          "id": "b36",
+          "block": "act.add",
+          "args": {
+            "amount": 1,
+            "target": {
+              "game": "score"
+            }
+          }
+        },
+        {
+          "id": "b37",
+          "block": "act.text",
+          "args": {
+            "entityName": "ScoreText",
+            "text": {
+              "parts": [
+                {
+                  "game": "score"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "id": "b38",
+          "block": "act.sound",
+          "args": {
+            "sound": "coin",
+            "volume": 0.6
+          }
+        }
+      ],
+      "otherwise": [],
+      "enabled": true,
+      "comment": "Through a gap"
+    },
+    {
+      "id": "r43",
+      "event": {
+        "id": "b40",
+        "block": "event.touched",
+        "args": {
+          "who": {
+            "kind": "tag",
+            "value": "deadly"
+          }
+        }
+      },
+      "conditions": [
+        {
+          "id": "b41",
+          "block": "cond.compare",
+          "args": {
+            "a": {
+              "logic": "alive"
+            },
+            "op": "==",
+            "b": true
+          }
+        }
+      ],
+      "anyOf": false,
+      "actions": [
+        {
+          "id": "b42",
+          "block": "act.set",
+          "args": {
+            "target": {
+              "logic": "alive"
+            },
+            "value": false
+          }
+        }
+      ],
+      "otherwise": [],
+      "enabled": true,
+      "comment": "Hit a pipe"
+    },
+    {
+      "id": "r48",
+      "event": {
+        "id": "b44",
+        "block": "event.frame",
+        "args": {}
+      },
+      "conditions": [
+        {
+          "id": "b45",
+          "block": "cond.compare",
+          "args": {
+            "a": {
+              "logic": "alive"
+            },
+            "op": "==",
+            "b": false
+          }
+        },
+        {
+          "id": "b46",
+          "block": "cond.stateIs",
+          "args": {
+            "value": {
+              "game": "state"
+            },
+            "is": "is",
+            "state": "playing"
+          }
+        }
+      ],
+      "anyOf": false,
+      "actions": [
+        {
+          "id": "b47",
+          "block": "act.setState",
+          "args": {
+            "value": {
+              "game": "state"
+            },
+            "state": "game over"
+          }
+        }
+      ],
+      "otherwise": [],
+      "enabled": true,
+      "comment": "Game over"
+    },
+    {
+      "id": "r52",
+      "event": {
+        "id": "b49",
+        "block": "event.stateBecomes",
+        "args": {
+          "value": {
+            "game": "state"
+          },
+          "state": "game over"
+        }
+      },
+      "conditions": [],
+      "anyOf": false,
+      "actions": [
+        {
+          "id": "b50",
+          "block": "act.set",
+          "args": {
+            "target": {
+              "logic": "velocity"
+            },
+            "value": {
+              "formula": "max(velocity, 0)"
+            }
+          }
+        },
+        {
+          "id": "b51",
+          "block": "act.anim",
+          "args": {
+            "clip": "crashed"
+          }
+        }
+      ],
+      "otherwise": [],
+      "enabled": true,
+      "comment": ""
+    },
+    {
+      "id": "r56",
+      "event": {
+        "id": "b53",
+        "block": "event.frame",
+        "args": {}
+      },
+      "conditions": [
+        {
+          "id": "b54",
+          "block": "cond.stateIs",
+          "args": {
+            "value": {
+              "game": "state"
+            },
+            "is": "is not",
+            "state": "ready"
+          }
+        }
+      ],
+      "anyOf": false,
+      "actions": [
+        {
+          "id": "b55",
+          "block": "act.code",
+          "args": {
+            "code": "var target = !alive ? 90 : (velocity < 0 ? -25 : min(90, velocity / maxFall * 110));\nvar current = degrees(self.rotation);\nself.rotation = radians(current + (target - current) * min(1, dt * (velocity < 0 ? 20 : 6)));"
+          }
+        }
+      ],
+      "otherwise": [],
+      "enabled": true,
+      "comment": "Nose up while rising, dive as it falls"
+    }
+  ]
+}

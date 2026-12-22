@@ -121,7 +121,7 @@ void main() {
     expect(find.text('This object has no logic yet'), findsOneWidget);
     await tester.tap(find.text('Add logic'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('New logic (Rows)'));
+    await tester.tap(find.text('New logic'));
     await tester.pumpAndSettle();
     expect(p.scripts.containsKey('Hero.rows'), isTrue);
     expect(hero.getComponent<ScriptComponent>()!.scriptName, 'Hero.rows.ember');

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/engine_loop.dart';
 import '../../logic/block_catalog.dart';
+import '../../logic/block_labels.dart';
 import '../../logic/logic_files.dart';
 import '../../logic/logic_trace.dart';
 import '../../logic/rows_model.dart';
@@ -12,22 +13,7 @@ import '../theme/ember_theme.dart';
 import 'text_values_dialog.dart';
 
 /// Short text for a slot value, as shown on its pill.
-String slotDisplay(SlotDef slot, Object? value) {
-  final v = value ?? slot.defaultValue;
-  return switch (v) {
-    final Map m when m['game'] != null => '${m['game']}',
-    final Map m when m['logic'] != null => '${m['logic']}',
-    final Map m when m['text'] != null => textPartsDisplay([TextPiece('${m['text']}')]),
-    final Map m when m.containsKey('parts') => textPartsOf(m) == null ? 'damaged text' : textPartsDisplay(textPartsOf(m)!),
-    final Map m when m['formula'] != null => '${m['formula']}',
-    final Map m when m['kind'] == 'any' => 'anything',
-    final Map m when m['kind'] == 'name' => 'object ${m['value']}',
-    final Map m when m['kind'] != null => 'tag ${m['value']}',
-    final Map m when m['block'] is Map => BlockCatalog.instance.byId('${(m['block'] as Map)['block']}')?.label ?? 'value',
-    null => '…',
-    _ => '$v'.replaceAll('\n', ' ⏎ '),
-  };
-}
+String slotDisplay(SlotDef slot, Object? value) => slotText(slot, value);
 
 /// Accent color for a block kind.
 Color blockColor(BlockKind kind) => switch (kind) {
@@ -90,7 +76,7 @@ class BlockChip extends StatelessWidget {
         key: Key('chip-problem-${use.id}'),
         color: EmberTheme.accentRed,
         border: EmberTheme.accentRed,
-        children: [Text('Unknown block "${use.blockId}"', style: const TextStyle(fontSize: 12, color: EmberTheme.accentRed))],
+        children: [Text('A block from a newer Ember ("${use.blockId}")', style: const TextStyle(fontSize: 12, color: EmberTheme.accentRed))],
         tooltip: problem,
       );
     }
@@ -147,7 +133,11 @@ class BlockChip extends StatelessWidget {
       final text = def.label.substring(last, m.start).trim();
       if (text.isNotEmpty) parts.add(_text(text));
       final slot = def.slot(m[1]!);
-      if (slot != null) parts.add(_pill(context, slot));
+      if (slot != null) {
+        parts.add(_pill(context, slot));
+        final unit = unitOf(slot, use.args[slot.name]);
+        if (unit != null) parts.add(_text(unit));
+      }
       last = m.end;
     }
     final tail = def.label.substring(last).trim();
@@ -187,7 +177,7 @@ class BlockChip extends StatelessWidget {
     switch (slot.type) {
       case SlotType.choice:
       case SlotType.who:
-        final v = await _menu(context, [for (final c in slot.choices) (c, c)]);
+        final v = await _menu(context, [for (final c in slot.choices) (choiceLabel(slot, c), c)]);
         if (v != null) _set(slot, v);
       case SlotType.flag:
         final v = await _menu(context, [('yes', true), ('no', false)]);
@@ -357,7 +347,7 @@ class BlockChip extends StatelessWidget {
       showDialog<Object?>(
         context: context,
         builder: (_) => _SlotTextDialog(
-          title: slot.name,
+          title: slotLabel(slot),
           initial: initial,
           parse: parse,
           multiline: multiline,
@@ -457,7 +447,7 @@ class _SlotTextDialogState extends State<_SlotTextDialog> {
   }
 }
 
-/// Picks who "touched by" means: anything, objects with a tag, or one object by name.
+/// Picks what "When it touches" means: anything, objects with a tag, or one object by name.
 class _FilterDialog extends StatefulWidget {
   final Object? initial;
   const _FilterDialog({required this.initial});
@@ -480,13 +470,13 @@ class _FilterDialogState extends State<_FilterDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       backgroundColor: EmberTheme.surfacePanel,
-      title: const Text('Touched by', style: TextStyle(fontSize: 14)),
+      title: const Text('What it touches', style: TextStyle(fontSize: 14)),
       content: Column(mainAxisSize: MainAxisSize.min, children: [
         DropdownButton<String>(
           value: _kind,
           isExpanded: true,
           items: const [
-            DropdownMenuItem(value: 'tag', child: Text('Objects with the tag…')),
+            DropdownMenuItem(value: 'tag', child: Text('Anything tagged…')),
             DropdownMenuItem(value: 'name', child: Text('The object named…')),
             DropdownMenuItem(value: 'any', child: Text('Anything')),
           ],

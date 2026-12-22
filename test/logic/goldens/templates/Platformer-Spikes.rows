@@ -1,0 +1,37 @@
+{
+  "format": "ember-rows",
+  "version": 1,
+  "style": "rows",
+  "nextId": 4,
+  "values": [],
+  "rows": [
+    {
+      "id": "r3",
+      "event": {
+        "id": "b1",
+        "block": "event.touched",
+        "args": {
+          "who": {
+            "kind": "tag",
+            "value": "player"
+          }
+        }
+      },
+      "conditions": [],
+      "anyOf": false,
+      "actions": [
+        {
+          "id": "b2",
+          "block": "act.damage",
+          "args": {
+            "who": "other",
+            "amount": 1
+          }
+        }
+      ],
+      "otherwise": [],
+      "enabled": true,
+      "comment": ""
+    }
+  ]
+}

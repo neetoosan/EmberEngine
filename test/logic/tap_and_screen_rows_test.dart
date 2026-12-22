@@ -129,7 +129,7 @@ void main() {
       expect(source, contains('    Game.data["sparks"] -= Game.data["cost"];\n    left -= (cost + 1);\n    score -= 1;\n'));
       final def = BlockCatalog.instance.byId('act.subtract')!;
       expect(def.label, 'Take {amount} from {target}');
-      final values = [for (final d in BlockCatalog.instance.friendly) if (d.category == 'Values') d.id];
+      final values = [for (final d in BlockCatalog.instance.friendly) if (d.category == 'Change values') d.id];
       expect(values.indexOf('act.subtract'), values.indexOf('act.add') + 1, reason: 'next to Add');
     });
   });

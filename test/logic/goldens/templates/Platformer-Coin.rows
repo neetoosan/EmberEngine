@@ -1,0 +1,62 @@
+{
+  "format": "ember-rows",
+  "version": 1,
+  "style": "rows",
+  "nextId": 6,
+  "values": [
+    {
+      "name": "points",
+      "type": "number",
+      "initial": 1
+    }
+  ],
+  "rows": [
+    {
+      "id": "r5",
+      "event": {
+        "id": "b1",
+        "block": "event.touched",
+        "args": {
+          "who": {
+            "kind": "tag",
+            "value": "player"
+          }
+        }
+      },
+      "conditions": [],
+      "anyOf": false,
+      "actions": [
+        {
+          "id": "b2",
+          "block": "act.add",
+          "args": {
+            "amount": {
+              "logic": "points"
+            },
+            "target": {
+              "game": "coins"
+            }
+          }
+        },
+        {
+          "id": "b3",
+          "block": "act.sound",
+          "args": {
+            "sound": "coin",
+            "volume": 0.6
+          }
+        },
+        {
+          "id": "b4",
+          "block": "act.destroy",
+          "args": {
+            "who": "self"
+          }
+        }
+      ],
+      "otherwise": [],
+      "enabled": true,
+      "comment": ""
+    }
+  ]
+}
