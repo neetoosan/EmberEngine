@@ -514,7 +514,7 @@ class _EmberEditorAppState extends State<EmberEditorApp> {
     _engine.stop();
     // Sprites resolve against the project folder (template art falls back to the engine bundle).
     EmberAssets.instance.root = ProjectStorage.hasDiskLocation(project) ? project.path : null;
-    SaveData.instance.open('${project.name} (editor)');
+    SaveData.instance.open(SaveData.editorName(project.name));
     // Before the scene loads, so its Script Components find their .ember scripts
     EmberScripts.instance.loadAll(project.scripts);
     LogicFiles.syncAll(project);

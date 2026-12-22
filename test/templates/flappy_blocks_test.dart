@@ -117,7 +117,7 @@ void main() {
     expect(doctor.where((i) => i.title == 'Logic states'), isEmpty, reason: 'state is a State value');
   });
 
-  test('22. state is a State value; only state blocks use it; best lives in Game', () {
+  test('22. state is a State value; only state blocks use it', () {
     final files = flappyBlocksFiles();
     final state = GameValues.parse(files[GameValues.fileName]).firstWhere((v) => v.name == 'state');
     expect(state.isState, isTrue);
@@ -137,9 +137,6 @@ void main() {
     }
     expect(stateBlocks, greaterThan(10));
     final game = (RowsDoc.parse(files['Game.rows']!) as RowsLoaded).doc;
-    final bird = (RowsDoc.parse(files['Bird.rows']!) as RowsLoaded).doc;
-    expect(game.values.map((v) => v.name), contains('best'));
-    expect(bird.values.map((v) => v.name), isNot(contains('best')));
     expect(game.rows.any((r) => r.event.blockId == 'event.start'), isFalse, reason: '"switches to ready" replaces the start row');
   });
 
@@ -149,7 +146,7 @@ void main() {
     tapToFlap();
     expect(text('MessageText'), isEmpty);
     expect(text('ScoreText'), '0');
-    SaveData.instance.setInt('best', 4);
+    EmberScripts.instance.gameData['best'] = 4;
     EmberScripts.instance.gameData['score'] = 2;
     scriptOf('Bird').instance!.fields['alive'] = false;
     run(0.1);
@@ -368,7 +365,12 @@ void main() {
   });
 
   test('game over shows the score and the saved best', () {
+    // Saved before this Play started: Play loads it.
+    engine.stop();
     SaveData.instance.setInt('best', 7);
+    engine.loadScene(buildFlappyBlocksScene());
+    engine.step();
+    expect(game('best'), 7);
     tapToFlap();
     EmberScripts.instance.gameData['score'] = 3;
     scriptOf('Bird').instance!.fields['alive'] = false;
@@ -376,5 +378,48 @@ void main() {
     expect(game('state'), 'game over');
     expect(text('MessageText'), 'GAME OVER\n\nScore 3    Best 7\n\nClick or Space to retry');
     expect(SaveData.instance.getInt('best'), 7);
+  });
+
+  group('17. best is saved on this device', () {
+    test('best is a saved game value; no formula uses loadValue; no Save block; no logic value best', () {
+      final files = flappyBlocksFiles();
+      final best = GameValues.parse(files[GameValues.fileName]).firstWhere((v) => v.name == 'best');
+      expect(best.type, GameValueType.number);
+      expect(best.initial, 0);
+      expect(best.lifetime, GameValueLifetime.saved);
+      for (final f in files.keys.where(LogicFiles.isLogicFile)) {
+        final doc = (RowsDoc.parse(files[f]!) as RowsLoaded).doc;
+        expect(doc.values.map((v) => v.name), isNot(contains('best')), reason: f);
+        expect(doc.rows.expand((r) => r.blocks).map((b) => b.blockId), isNot(contains('act.save')), reason: f);
+        expect(files[f], isNot(contains('loadValue')), reason: f);
+        expect(files[LogicFiles.scriptOf(f)], isNot(contains('loadValue')), reason: f);
+      }
+      final game = (RowsDoc.parse(files['Game.rows']!) as RowsLoaded).doc;
+      final over = game.rows.firstWhere((r) => r.event.blockId == 'event.stateBecomes' && r.event.args['state'] == 'game over');
+      expect(over.actions.map((a) => a.blockId), ['act.raiseTo', 'act.sound', 'act.text']);
+      expect(over.actions.first.args, {'target': {'game': 'best'}, 'value': {'game': 'score'}});
+    });
+
+    test('the best score carries over between two Play sessions with the same store, and the message shows it', () {
+      tapToFlap();
+      EmberScripts.instance.gameData['score'] = 3;
+      scriptOf('Bird').instance!.fields['alive'] = false;
+      run(0.1);
+      expect(text('MessageText'), 'GAME OVER\n\nScore 3    Best 3\n\nClick or Space to retry');
+      engine.stop();
+      expect(SaveData.instance.getInt('best'), 3);
+
+      // A second Play, same store: a worse score keeps the best.
+      engine.loadScene(buildFlappyBlocksScene());
+      engine.step();
+      expect(game('best'), 3);
+      tapToFlap();
+      EmberScripts.instance.gameData['score'] = 1;
+      scriptOf('Bird').instance!.fields['alive'] = false;
+      run(0.1);
+      expect(text('MessageText'), 'GAME OVER\n\nScore 1    Best 3\n\nClick or Space to retry');
+      engine.stop();
+      expect(SaveData.instance.getInt('best'), 3);
+    });
   });
 }

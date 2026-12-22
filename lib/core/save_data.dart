@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -20,15 +20,39 @@ class SaveData {
   File? _file;
   SharedPreferences? _prefs;
   String? _webKey;
+  String? _name;
   Future<void> _pendingWrite = Future.value();
+
+  /// The save the editor's Play uses for [project], so playing in the editor
+  /// never touches the exported game's own save.
+  static String editorName(String project) => '$project (editor)';
+
+  /// Where saves go on desktop and phones: `<this>/EmberSaves/<game>.json`.
+  /// Tests point it at a temporary folder.
+  @visibleForTesting
+  static Future<Directory> Function() supportDirectory = defaultSupportDirectory;
+  static Future<Directory> defaultSupportDirectory() => getApplicationSupportDirectory();
+
+  /// Tests: use the browser's storage (shared_preferences) off the web too.
+  @visibleForTesting
+  static bool? webOverride;
+
+  /// The game whose save is open (see [open]).
+  String? get name => _name;
+
+  /// How many times the values were written out (or would have been, in
+  /// memory only). Tests use it to count writes.
+  int writes = 0;
 
   /// Loads the save file for [gameName]. Until this completes (or if storage
   /// is unavailable, e.g. in tests or on the web) values live in memory only.
   Future<void> open(String gameName) async {
     _values.clear();
     _file = null;
+    _prefs = null;
     _webKey = null;
-    if (kIsWeb) {
+    _name = gameName;
+    if (webOverride ?? kIsWeb) {
       // Browsers: the save lives in the site's local storage
       try {
         final prefs = await SharedPreferences.getInstance();
@@ -46,7 +70,7 @@ class SaveData {
       return;
     }
     try {
-      final base = await getApplicationSupportDirectory();
+      final base = await supportDirectory();
       final dir = await Directory('${base.path}${Platform.pathSeparator}EmberSaves').create(recursive: true);
       final safe = gameName.replaceAll(RegExp(r'[^A-Za-z0-9_\- ]'), '').trim();
       final file = File('${dir.path}${Platform.pathSeparator}${safe.isEmpty ? 'game' : safe}.json');
@@ -75,8 +99,31 @@ class SaveData {
 
   bool has(String key) => _values.containsKey(key);
 
+  /// The value stored under [key] as it is (a number, text, bool or map), or null.
+  Object? get(String key) => _values[key];
+
   void remove(String key) {
     if (_values.remove(key) == null) return;
+    _write();
+  }
+
+  /// Removes every one of [keys] with one write. Returns how many were there.
+  int removeAll(Iterable<String> keys) {
+    var removed = 0;
+    for (final k in keys) {
+      if (_values.containsKey(k)) {
+        _values.remove(k);
+        removed++;
+      }
+    }
+    if (removed > 0) _write();
+    return removed;
+  }
+
+  /// Stores every entry of [values] (numbers, texts, bools) with one write.
+  void setAll(Map<String, Object> values) {
+    if (values.isEmpty) return;
+    _values.addAll(values);
     _write();
   }
 
@@ -91,6 +138,7 @@ class SaveData {
   }
 
   void _write() {
+    writes++;
     final prefs = _prefs, webKey = _webKey;
     if (prefs != null && webKey != null) {
       final snapshot = jsonEncode(_values);

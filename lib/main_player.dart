@@ -112,7 +112,7 @@ class EmberPlayerApp extends StatefulWidget {
   State<EmberPlayerApp> createState() => _EmberPlayerAppState();
 }
 
-class _EmberPlayerAppState extends State<EmberPlayerApp> {
+class _EmberPlayerAppState extends State<EmberPlayerApp> with WidgetsBindingObserver {
   final EmberEngine _engine = EmberEngine.instance;
   final FocusNode _focusNode = FocusNode();
   bool _showTouchControls = false;
@@ -152,6 +152,7 @@ class _EmberPlayerAppState extends State<EmberPlayerApp> {
     }
     HardwareKeyboard.instance.addHandler(_onHardwareKey);
     GamepadInput.instance.activity.addListener(_onPad);
+    WidgetsBinding.instance.addObserver(this);
 
     // Auto-start simulation in player runtime
     _engine.play();
@@ -169,8 +170,16 @@ class _EmberPlayerAppState extends State<EmberPlayerApp> {
     if (_touchInUse) setState(() => _touchInUse = false);
   }
 
+  /// Leaving the app (another app, the home screen, closing the tab) may be
+  /// the last chance to write "Saved on this device" values.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) EmberScripts.instance.syncSaved(now: true);
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     HardwareKeyboard.instance.removeHandler(_onHardwareKey);
     GamepadInput.instance.activity.removeListener(_onPad);
     _focusNode.dispose();

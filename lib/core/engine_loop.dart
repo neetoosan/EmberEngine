@@ -212,6 +212,7 @@ class EmberEngine with ChangeNotifier {
     UIRenderer.fade = 0;
     Doors.reset();
     _activeScene.isRunning = false;
+    EmberScripts.instance.syncSaved(now: true);
     AudioSystem.instance.stopAll();
     MouseLock.reset();
     Input.reset();
@@ -272,6 +273,8 @@ class EmberEngine with ChangeNotifier {
     EmberTween.update(dt);
     DialogueSystem.instance.update(dt);
     UIRenderer.update(_activeScene);
+    // "Saved on this device" values that changed, whoever changed them
+    EmberScripts.instance.syncSaved();
   }
 
   /// True while the running game wants mouse capture but does not have it
@@ -388,6 +391,7 @@ class EmberEngine with ChangeNotifier {
     final json = _runningSceneJson ?? _savedSceneSnapshot;
     if (json == null) return;
     _pendingSceneChange = () {
+      EmberScripts.instance.syncSaved(now: true);
       EmberScripts.instance.onRestart();
       _startRunningScene(EmberScene.fromJson(json));
     };
@@ -398,7 +402,10 @@ class EmberEngine with ChangeNotifier {
   /// editor had open when Play was pressed.
   void switchScene(EmberScene scene) {
     final json = scene.toJson();
-    _pendingSceneChange = () => _startRunningScene(scene, json: json);
+    _pendingSceneChange = () {
+      EmberScripts.instance.syncSaved(now: true);
+      _startRunningScene(scene, json: json);
+    };
   }
 
   /// The game's scenes by name (provided by the editor or the player), used
@@ -419,7 +426,10 @@ class EmberEngine with ChangeNotifier {
       return false;
     }
     spawnPoint = spawnAt;
-    _pendingSceneChange = () => _startRunningScene(EmberScene.fromJson(json), json: json);
+    _pendingSceneChange = () {
+      EmberScripts.instance.syncSaved(now: true);
+      _startRunningScene(EmberScene.fromJson(json), json: json);
+    };
     return true;
   }
 

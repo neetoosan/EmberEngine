@@ -70,8 +70,7 @@ RowsDoc _game() {
     ..value('lowestGap', 150)
     ..value('highestGap', 330)
     ..value('spawnTimer', 0.0)
-    ..value('deadTime', 0.0)
-    ..value('best', 0);
+    ..value('deadTime', 0.0);
   // Runs at Play and after every restart: state starts as ready.
   l.row(l.switchesTo('ready'), then: [
     l.setText('ScoreText', l.text('')),
@@ -97,14 +96,14 @@ RowsDoc _game() {
     }),
   ]);
   l.row(l.switchesTo('game over'), then: [
-    l.set(l.logic('best'), l.formula('max(Game.data["score"], loadValue("best", 0))')),
-    l.b('act.save', {'value': l.logic('best'), 'key': 'best'}),
+    // best is "Saved on this device": raising it is all it takes.
+    l.b('act.raiseTo', {'target': l.game('best'), 'value': l.game('score')}),
     l.sound('hit', 0.9),
     l.setText('MessageText', l.textWith([
       {'text': 'GAME OVER\n\nScore '},
       l.game('score'),
       {'text': '    Best '},
-      l.logic('best'),
+      l.game('best'),
       {'text': '\n\nClick or Space to retry'},
     ])),
   ]);
@@ -208,6 +207,7 @@ RowsDoc _cloud() {
 const _gameValues = [
   GameValue(name: 'state', type: GameValueType.text, initial: 'ready', states: ['ready', 'playing', 'game over']),
   GameValue(name: 'score', type: GameValueType.number, initial: 0),
+  GameValue(name: 'best', type: GameValueType.number, initial: 0, lifetime: GameValueLifetime.saved),
 ];
 
 /// The template's project files: `game.values`, each `.rows` logic and its

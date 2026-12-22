@@ -7,6 +7,8 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import '../core/save_data.dart';
+
 enum GameValueType { number, text, flag }
 
 /// When a value goes back to its starting value.
@@ -16,6 +18,11 @@ enum GameValueLifetime {
 
   /// Set only when Play starts; kept through restarts and level changes (Lives).
   keepForRun,
+
+  /// Kept on this device after the game closes (best score, unlocked
+  /// levels). Its save key is its name, so `saveValue` / `loadValue` with
+  /// the same key share it. An older Ember reads it as [resetOnRestart].
+  saved,
 }
 
 @immutable
@@ -86,6 +93,14 @@ class GameValue {
         GameValueType.text => v?.toString() ?? '',
         GameValueType.flag => v == true || v == 'true',
       };
+
+  /// True if [v] fits this value: a number (not NaN or infinite, which
+  /// can't be saved), a text (one of the states, for a State) or a flag.
+  bool fits(Object? v) => switch (type) {
+        GameValueType.number => v is num && v.isFinite,
+        GameValueType.text => v is String && (states == null || states!.contains(v)),
+        GameValueType.flag => v is bool,
+      };
 }
 
 class GameValues extends ChangeNotifier {
@@ -131,10 +146,22 @@ class GameValues extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Play started: every value gets its starting value.
+  /// Play started: every value gets its starting value. A saved value
+  /// ([GameValueLifetime.saved]) starts as saved on this device, unless
+  /// nothing is saved or what is saved doesn't fit it (a wrong type, a state
+  /// not in its list).
   void applyAll(Map<Object?, Object?> data) {
+    _written.clear();
+    _lastWrite = null;
+    final save = SaveData.instance;
     for (final v in _values) {
-      data[v.name] = v.initial;
+      var value = v.initial;
+      if (v.lifetime == GameValueLifetime.saved) {
+        final stored = save.get(v.name);
+        if (save.has(v.name) && v.fits(stored)) value = stored!;
+        _written[v.name] = value;
+      }
+      data[v.name] = value;
     }
   }
 
@@ -144,4 +171,44 @@ class GameValues extends ChangeNotifier {
       if (v.lifetime == GameValueLifetime.resetOnRestart) data[v.name] = v.initial;
     }
   }
+
+  /// Saved values as last written to (or read from) [SaveData], by name.
+  /// Only values saved when Play started are synced.
+  final Map<String, Object> _written = {};
+  double? _lastWrite;
+
+  /// Seconds on a clock that never goes back. Tests replace it.
+  static double Function() clock = defaultClock;
+  static final Stopwatch _watch = Stopwatch()..start();
+  static double defaultClock() => _watch.elapsedMicroseconds / Duration.microsecondsPerSecond;
+
+  /// Writes saved values that changed since they were last written to
+  /// [SaveData], at most once a second ([now]: at once, e.g. on restart,
+  /// level change, Stop or when the app goes to the background). Called
+  /// after every game frame, so it catches every writer: blocks, Custom code
+  /// and hand-written `Game.data`. A value that doesn't fit (see
+  /// [GameValue.fits]) is not written.
+  void sync(Map<Object?, Object?> data, {bool now = false}) {
+    if (_written.isEmpty) return;
+    final changed = <String, Object>{};
+    for (final v in _values) {
+      final last = _written[v.name];
+      if (last == null || v.lifetime != GameValueLifetime.saved) continue;
+      final value = data[v.name];
+      if (value == last || !v.fits(value)) continue;
+      changed[v.name] = value!;
+    }
+    if (changed.isEmpty) return;
+    final t = clock();
+    final last = _lastWrite;
+    if (!now && last != null && t - last < 1) return;
+    _lastWrite = t;
+    _written.addAll(changed);
+    SaveData.instance.setAll(changed);
+  }
+
+  /// Deletes the saved game values among [values] from the open save (the
+  /// editor's, in the editor). Other keys stay. Returns how many it removed.
+  static int forgetSaved(Iterable<GameValue> values) =>
+      SaveData.instance.removeAll([for (final v in values) if (v.lifetime == GameValueLifetime.saved) v.name]);
 }

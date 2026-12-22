@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/game_script.dart';
+import '../../core/save_data.dart';
 import '../../editor/hub/project_manifest.dart';
 import '../../logic/game_states.dart';
 import '../../logic/logic_files.dart';
@@ -36,6 +37,7 @@ class _Draft {
   final String? origin;
   final _Kind originKind;
   final List<String> originStates;
+  final GameValueLifetime originLifetime;
   final TextEditingController name;
   final TextEditingController initial;
   _Kind kind;
@@ -48,6 +50,7 @@ class _Draft {
   _Draft(String n, String i, this.kind, this.lifetime, {this.origin, List<String> states = const []})
       : originKind = kind,
         originStates = states,
+        originLifetime = lifetime,
         name = TextEditingController(text: n),
         initial = TextEditingController(text: i),
         states = [for (final s in states) _StateChip(s, s)],
@@ -57,7 +60,22 @@ class _Draft {
     name.dispose();
     initial.dispose();
   }
+
+  /// A saved value under a new name starts over on players' devices (its
+  /// save key is its name).
+  bool get renamesSave =>
+      origin != null && originLifetime == GameValueLifetime.saved && lifetime == GameValueLifetime.saved && name.text.trim() != origin;
 }
+
+/// The lifetime dropdown: what each choice is called, and an example.
+const Map<GameValueLifetime, (String, String)> _lifetimes = {
+  GameValueLifetime.resetOnRestart: ('Back to start on restart', 'Score.'),
+  GameValueLifetime.keepForRun: ('Kept until the game closes', 'Lives, keys.'),
+  GameValueLifetime.saved: (
+    'Saved on this device',
+    'Kept after the game is closed, on this computer, phone or browser. Best score, unlocked levels.'
+  ),
+};
 
 /// What the Values dialog saved: the values, and what changed about states.
 class ValuesEdit {
@@ -198,6 +216,9 @@ class _ValuesDialogState extends State<ValuesDialog> {
     for (final v in widget.values) _Draft(v.name, '${v.initial}', _kindOf(v), v.lifetime, origin: v.name, states: v.states ?? const []),
   ];
   String? _error;
+
+  /// What "Forget saved values" did, shown under the button.
+  String? _forgot;
 
   @override
   void dispose() {
@@ -367,6 +388,13 @@ class _ValuesDialogState extends State<ValuesDialog> {
     Navigator.of(context).pop(ValuesEdit(values, StateEdits(renames: renames, convert: convert)));
   }
 
+  /// Deletes the editor's saves of the values saved on this device (as they
+  /// were when the dialog opened). The editor's Play uses its own save file.
+  void _forget() {
+    final n = GameValues.forgetSaved(widget.values);
+    setState(() => _forgot = 'Forgot $n saved value${n == 1 ? '' : 's'} (${SaveData.instance.name ?? 'editor'}).');
+  }
+
   Widget _stateRow(_Draft r) {
     const small = TextStyle(fontSize: 12);
     return Padding(
@@ -395,7 +423,7 @@ class _ValuesDialogState extends State<ValuesDialog> {
             onPressed: () => _addState(r),
           ),
         ]),
-        if (widget.showLifetime && r.lifetime == GameValueLifetime.keepForRun)
+        if (widget.showLifetime && r.lifetime != GameValueLifetime.resetOnRestart)
           const Padding(
             padding: EdgeInsets.only(top: 4),
             child: Text('Rows that react when it switches run again after a restart or level change.',
@@ -426,6 +454,7 @@ class _ValuesDialogState extends State<ValuesDialog> {
                     child: TextField(
                       key: Key('${widget.keyPrefix}-name'),
                       controller: _rows[i].name,
+                      onChanged: (_) => setState(() {}), // the rename warning
                       style: small,
                       decoration: const InputDecoration(isDense: true, hintText: 'name'),
                     ),
@@ -466,11 +495,12 @@ class _ValuesDialogState extends State<ValuesDialog> {
                   if (widget.showLifetime) ...[
                     const SizedBox(width: 6),
                     DropdownButton<GameValueLifetime>(
+                      key: Key('${widget.keyPrefix}-lifetime'),
                       value: _rows[i].lifetime,
                       style: small,
-                      items: const [
-                        DropdownMenuItem(value: GameValueLifetime.resetOnRestart, child: Text('Reset on restart')),
-                        DropdownMenuItem(value: GameValueLifetime.keepForRun, child: Text('Keep for the whole run')),
+                      items: [
+                        for (final e in _lifetimes.entries)
+                          DropdownMenuItem(value: e.key, child: Tooltip(message: e.value.$2, child: Text(e.value.$1))),
                       ],
                       onChanged: (v) => setState(() => _rows[i].lifetime = v ?? GameValueLifetime.resetOnRestart),
                     ),
@@ -483,6 +513,12 @@ class _ValuesDialogState extends State<ValuesDialog> {
                   ),
                 ]),
               ),
+              if (widget.showLifetime && _rows[i].renamesSave)
+                Padding(
+                  padding: const EdgeInsets.only(left: 4, bottom: 6),
+                  child: Text("Players' saved ${_rows[i].origin} will start over.",
+                      style: const TextStyle(fontSize: 11, color: EmberTheme.accentAmber)),
+                ),
               if (_rows[i].kind == _Kind.state) _stateRow(_rows[i]),
             ],
             Align(
@@ -493,6 +529,19 @@ class _ValuesDialogState extends State<ValuesDialog> {
                 label: const Text('Add value', style: small),
               ),
             ),
+            if (widget.showLifetime)
+              Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
+                Tooltip(
+                  message: 'Deletes what editor Play saved for values "Saved on this device", so they start over. '
+                      "The exported game's saves are kept apart and never touched.",
+                  child: TextButton.icon(
+                    onPressed: widget.values.any((v) => v.lifetime == GameValueLifetime.saved) ? _forget : null,
+                    icon: const Icon(Icons.delete_sweep_outlined, size: 14),
+                    label: const Text('Forget saved values (editor)', style: small),
+                  ),
+                ),
+                if (_forgot != null) Text(_forgot!, style: const TextStyle(fontSize: 11, color: EmberTheme.textMuted)),
+              ]),
             if (_error != null) Text(_error!, style: const TextStyle(fontSize: 11, color: EmberTheme.accentRed)),
           ]),
         ),

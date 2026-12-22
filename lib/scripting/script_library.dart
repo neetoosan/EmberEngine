@@ -177,6 +177,11 @@ class EmberScripts extends ChangeNotifier {
   /// reset on restart go back to their starting values.
   void onRestart() => GameValues.instance.applyRestart(gameData);
 
+  /// Writes changed "Saved on this device" game values: at most once a
+  /// second after each frame, or at once ([now]) on a restart, a level
+  /// change, Stop or when the app goes to the background.
+  void syncSaved({bool now = false}) => GameValues.instance.sync(gameData, now: now);
+
   void clearRuntimeErrors() {
     _runtimeErrors.clear();
     notifyListeners();

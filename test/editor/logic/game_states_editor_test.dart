@@ -170,14 +170,14 @@ void main() {
       expect(stateNameError('x' * 25), isNotNull, reason: 'up to 24 characters');
     });
 
-    testWidgets('"Keep for the whole run" on a State value shows the hint', (tester) async {
+    testWidgets('"Kept until the game closes" on a State value shows the hint', (tester) async {
       GameValues.instance.set([stateValue]);
       await openGameValues(tester, p);
       const hint = 'Rows that react when it switches run again after a restart or level change.';
       expect(find.text(hint), findsNothing);
-      await tester.tap(find.text('Reset on restart'));
+      await tester.tap(find.text('Back to start on restart'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Keep for the whole run').last);
+      await tester.tap(find.text('Kept until the game closes').last);
       await tester.pumpAndSettle();
       expect(find.text(hint), findsOneWidget);
     });

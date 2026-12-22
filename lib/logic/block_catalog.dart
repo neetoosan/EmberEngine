@@ -154,7 +154,7 @@ const Map<String, String> _offScreenCode = {
 const Set<String> offScreenBlocks = {'event.leaves', 'cond.offScreen'};
 
 /// Blocks that do arithmetic on their 'target' value: it must be a number.
-const Set<String> numberTargetBlocks = {'act.add', 'act.subtract', 'act.addPerSecond'};
+const Set<String> numberTargetBlocks = {'act.add', 'act.subtract', 'act.raiseTo', 'act.lowerTo', 'act.addPerSecond'};
 
 const List<BlockDef> _friendly = [
   // --- Events
@@ -253,9 +253,27 @@ const List<BlockDef> _friendly = [
       id: 'act.subtract', kind: BlockKind.action, category: 'Values', icon: '−', label: 'Take {amount} from {target}', code: '{target} -= {amount};',
       slots: [SlotDef('amount', SlotType.expression, 1), SlotDef('target', SlotType.valueRef, {'logic': 'score'})]),
   BlockDef(
+      id: 'act.raiseTo', kind: BlockKind.action, category: 'Values', icon: '⤒', label: "Raise {target} to {value} if it's higher",
+      code: '{target} = max({target}, {value});',
+      slots: [SlotDef('target', SlotType.valueRef, {'game': 'best'}), SlotDef('value', SlotType.expression, {'game': 'score'})],
+      help: 'Keeps the bigger of the two, like a best score.'),
+  BlockDef(
+      id: 'act.lowerTo', kind: BlockKind.action, category: 'Values', icon: '⤓', label: "Lower {target} to {value} if it's lower",
+      code: '{target} = min({target}, {value});',
+      slots: [SlotDef('target', SlotType.valueRef, {'game': 'best'}), SlotDef('value', SlotType.expression, {'game': 'score'})],
+      help: 'Keeps the smaller of the two, like a best time.'),
+  BlockDef(
       id: 'act.addPerSecond', kind: BlockKind.action, category: 'Values', icon: '+', label: 'Change {target} by {amount} per second',
       code: '{target} += {amount} * dt;',
       slots: [SlotDef('target', SlotType.valueRef, {'logic': 'score'}), SlotDef('amount', SlotType.expression, 1)], needsDt: true),
+  // The old save blocks: a game value "Saved on this device" does this without blocks.
+  BlockDef(
+      id: 'act.save', kind: BlockKind.action, category: 'Values', icon: '💾', label: 'Remember {value} on this device as {key}',
+      code: 'saveValue({key}, {value});',
+      slots: [SlotDef('value', SlotType.expression, {'logic': 'score'}), SlotDef('key', SlotType.text, 'best')]),
+  BlockDef(
+      id: 'val.saved', kind: BlockKind.value, category: 'Values', icon: '💾', label: 'Remembered {key} (or {fallback})',
+      code: 'loadValue({key}, {fallback})', slots: [SlotDef('key', SlotType.text, 'best'), SlotDef('fallback', SlotType.expression, 0)]),
 
   // --- Actions: movement
   // The two controls blocks only collect input in their row; the generator
@@ -346,9 +364,6 @@ const List<BlockDef> _friendly = [
       id: 'act.level', kind: BlockKind.action, category: 'Game flow', icon: '🚪', label: 'Go to level {level}', code: 'loadLevel({level});',
       slots: [SlotDef('level', SlotType.text, 'Level 2')]),
   BlockDef(
-      id: 'act.save', kind: BlockKind.action, category: 'Game flow', icon: '💾', label: 'Save {value} as {key}', code: 'saveValue({key}, {value});',
-      slots: [SlotDef('value', SlotType.expression, {'logic': 'score'}), SlotDef('key', SlotType.text, 'best')]),
-  BlockDef(
       id: 'act.wait', kind: BlockKind.action, category: 'Game flow', icon: '⏳', label: 'Wait {seconds} seconds ({mode})', code: '',
       slots: [SlotDef('seconds', SlotType.number, 1), SlotDef('mode', SlotType.choice, 'ignore', ['ignore', 'restart'])]),
   BlockDef(
@@ -360,9 +375,6 @@ const List<BlockDef> _friendly = [
   BlockDef(
       id: 'val.random', kind: BlockKind.value, category: 'Numbers', icon: '🎲', label: 'Random number from {a} to {b}',
       code: 'randomRange({a}, {b})', slots: [SlotDef('a', SlotType.expression, 0), SlotDef('b', SlotType.expression, 10)]),
-  BlockDef(
-      id: 'val.saved', kind: BlockKind.value, category: 'Numbers', icon: '💾', label: 'Saved {key} (or {fallback})',
-      code: 'loadValue({key}, {fallback})', slots: [SlotDef('key', SlotType.text, 'best'), SlotDef('fallback', SlotType.expression, 0)]),
   BlockDef(id: 'val.selfX', kind: BlockKind.value, category: 'Numbers', icon: 'x', label: 'My x', code: 'self.x'),
   BlockDef(id: 'val.selfY', kind: BlockKind.value, category: 'Numbers', icon: 'y', label: 'My y', code: 'self.y'),
   BlockDef(
