@@ -177,7 +177,7 @@ void main() {
       }
       expect(EmberScripts.instance.gameData['coins'], 12);
       expect(text('HUD'), 'Coins 12 / 12   Hearts 3');
-      expect(text('Message'), 'You found every coin!');
+      expect(engine.activeScene.findByName('WinPanel')!.enabled, isTrue);
       expect(EmberScripts.instance.gameData['state'], 'won');
 
       frames(30); // stand still

@@ -22,6 +22,8 @@ import '../subsystems/combat/combat.dart';
 import '../subsystems/physics/character_controller2d.dart';
 import '../subsystems/two_d/flame_components.dart';
 import '../subsystems/two_d/sprite_animator.dart';
+import '../subsystems/ui/ui_text.dart';
+import '../subsystems/ui/ui_widgets.dart';
 import 'platformer_starter.dart';
 import 'quest_game.dart' show Quest;
 
@@ -83,7 +85,8 @@ RowsDoc _coin() {
 
 RowsDoc _spikes() {
   final l = _Logic();
-  l.row(l.b('event.touched', {'who': {'kind': 'tag', 'value': 'player'}}), then: [
+  // Standing on spikes keeps hurting, once a second (after the safe time).
+  l.row(l.b('event.touching', {'who': {'kind': 'tag', 'value': 'player'}, 'often': 'second'}), then: [
     l.b('act.damage', {'who': 'other', 'amount': 1}),
   ]);
   return l.doc;
@@ -137,8 +140,16 @@ RowsDoc _hud() {
   ]);
   l.row(l.b('event.reaches', {'value': {'game': 'coins'}, 'target': {'logic': 'total'}}), then: [l.switchTo('won')]);
   l.row(l.switchesTo('won'), then: [
-    l.b('act.text', {'entityName': 'Message', 'text': {'text': 'You found every coin!'}}),
+    l.b('act.show', {'object': 'WinPanel'}),
     l.sound('coin', 0.9),
+  ]);
+  // The Pause button (or Escape) freezes the game and shows the pause panel.
+  l.row(l.b('event.button', {'name': 'pause'}), when: [l.b('cond.paused', {'is': 'is'})], then: [
+    l.b('act.resume'),
+    l.b('act.hide', {'object': 'PausePanel'}),
+  ], otherwise: [
+    l.b('act.pause'),
+    l.b('act.show', {'object': 'PausePanel'}),
   ]);
   return l.doc;
 }
@@ -210,5 +221,20 @@ EmberScene buildPlatformerBlocksScene() {
       ..addComponent(HealthComponent(maxHealth: 1, team: 'monster', hitFlash: 'white'))
       ..addComponent(ScriptComponent(scriptName: LogicFiles.scriptOf('$name.rows'))));
   }
+  // Pause button and the two panels (hidden until a row shows them).
+  scene.addEntity(EmberEntity(name: 'PauseButton')
+    ..addComponent(UIButtonComponent(text: 'Pause', action: 'pause', hotkey: 'Escape', anchor: EmberAnchor.topRight, offset: vm.Vector2(-16, 12), size: vm.Vector2(110, 36))));
+  scene.addEntity(EmberEntity(name: 'PausePanel')
+    ..enabled = false
+    ..addChild(EmberEntity(name: 'PausedText')
+      ..addComponent(UITextComponent(text: 'PAUSED', fontSize: 40, anchor: EmberAnchor.center, offset: vm.Vector2(0, -40))))
+    ..addChild(EmberEntity(name: 'ResumeButton')
+      ..addComponent(UIButtonComponent(text: 'Resume', action: 'pause', anchor: EmberAnchor.center, offset: vm.Vector2(0, 30)))));
+  scene.addEntity(EmberEntity(name: 'WinPanel')
+    ..enabled = false
+    ..addChild(EmberEntity(name: 'WinText')
+      ..addComponent(UITextComponent(text: 'You found every coin!', fontSize: 32, anchor: EmberAnchor.center, offset: vm.Vector2(0, -40))))
+    ..addChild(EmberEntity(name: 'PlayAgainButton')
+      ..addComponent(UIButtonComponent(text: 'Play again', action: 'restart', anchor: EmberAnchor.center, offset: vm.Vector2(0, 30)))));
   return scene;
 }

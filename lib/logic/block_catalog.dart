@@ -283,6 +283,16 @@ const List<BlockDef> _friendly = [
       slots: [SlotDef('who', SlotType.entityFilter, defaultValue: {'kind': 'tag', 'value': 'player'}, label: 'who')],
       callback: 'onTriggerEnter(other)', twoDOnly: true, searchWords: ['touched by', 'collide', 'collision', 'hit', 'trigger', 'overlap']),
   BlockDef(
+      id: 'event.touching', kind: BlockKind.event, category: 'Events', icon: '⚡', label: 'While it touches {who} ({often})', code: '{who}',
+      slots: [
+        SlotDef('who', SlotType.entityFilter, defaultValue: {'kind': 'tag', 'value': 'player'}, label: 'who'),
+        SlotDef('often', SlotType.choice, defaultValue: 'second', label: 'how often', pick: 'how often',
+            choiceLabels: {'second': 'once a second', 'frame': 'every frame'}),
+      ],
+      callback: 'onUpdate(dt)', twoDOnly: true,
+      help: 'Keeps running while the two overlap: lava, healing pools, conveyors. "The thing it touched" is each object touching it.',
+      searchWords: ['overlap', 'inside', 'stay', 'standing', 'lava', 'keep touching']),
+  BlockDef(
       id: 'event.reaches', kind: BlockKind.event, category: 'Events', icon: '⚡', label: 'When {value} reaches {target}',
       code: '{value} >= {target}',
       slots: [
@@ -331,6 +341,12 @@ const List<BlockDef> _friendly = [
       variants: {'is': '{value} == {state}', 'is not': '{value} != {state}'},
       slots: [_stateValue, SlotDef('is', SlotType.choice, defaultValue: 'is', label: 'is…', choiceLabels: {'is': 'is', 'is not': 'is not'}, pick: 'how to compare'), _stateOption],
       trayText: '[value] is / is not [state]', searchWords: ['state', 'if']),
+  BlockDef(
+      id: 'cond.paused', kind: BlockKind.condition, category: 'Conditions', icon: '⏸', label: 'The game {is} paused', code: '',
+      variantSlot: 'is',
+      variants: {'is': 'Game.paused', 'is not': '!Game.paused'},
+      slots: [SlotDef('is', SlotType.choice, defaultValue: 'is', label: 'is…', choiceLabels: {'is': 'is', 'is not': 'is not'}, pick: 'how to compare')],
+      searchWords: ['paused', 'pause']),
   BlockDef(
       id: 'cond.offScreen', kind: BlockKind.condition, category: 'Conditions', icon: '⇱', label: 'It is off the screen ({side})', code: '',
       variantSlot: 'side', variants: _offScreenCode, slots: [_side], twoDOnly: true,
@@ -645,6 +661,29 @@ const List<BlockDef> _friendly = [
   BlockDef(
       id: 'act.restart', kind: BlockKind.action, category: 'Game flow', icon: '↺', label: 'Restart the level', code: 'restart();',
       searchWords: ['restart game', 'reset', 'reload', 'retry']),
+  BlockDef(
+      id: 'act.pause', kind: BlockKind.action, category: 'Game flow', icon: '⏸', label: 'Pause the game', code: 'pauseGame();',
+      help: 'While paused, only menu button rows run (a button\'s hotkey counts).',
+      searchWords: ['freeze', 'stop time', 'menu']),
+  BlockDef(
+      id: 'act.resume', kind: BlockKind.action, category: 'Game flow', icon: '▶', label: 'Resume the game', code: 'resumeGame();',
+      searchWords: ['unpause', 'continue']),
+  BlockDef(
+      id: 'act.togglePause', kind: BlockKind.action, category: 'Game flow', icon: '⏯', label: 'Pause or resume the game',
+      code: 'if (Game.paused) resumeGame(); else pauseGame();',
+      help: 'While paused, only menu button rows run (a button\'s hotkey counts).',
+      searchWords: ['toggle', 'pause button']),
+  BlockDef(
+      id: 'act.show', kind: BlockKind.action, category: 'Objects', icon: '👁', label: 'Show {object}',
+      code: 'var _o_{#id} = find({object});\nif (_o_{#id} != null) _o_{#id}.enabled = true;',
+      slots: [SlotDef('object', SlotType.entityName, defaultValue: 'Panel', label: 'object')],
+      searchWords: ['appear', 'visible', 'unhide', 'panel', 'menu', 'enable']),
+  BlockDef(
+      id: 'act.hide', kind: BlockKind.action, category: 'Objects', icon: '🙈', label: 'Hide {object}',
+      code: 'var _o_{#id} = find({object});\nif (_o_{#id} != null) _o_{#id}.enabled = false;',
+      slots: [SlotDef('object', SlotType.entityName, defaultValue: 'Panel', label: 'object')],
+      help: 'Hiding an object also stops its own rows until something shows it again. To start hidden, untick Enabled in the Inspector.',
+      searchWords: ['disappear', 'invisible', 'disable', 'panel']),
   BlockDef(
       id: 'act.level', kind: BlockKind.action, category: 'Game flow', icon: '🚪', label: 'Go to level {level}', code: 'loadLevel({level});',
       slots: [SlotDef('level', SlotType.text, defaultValue: 'Level 2', label: 'level')], searchWords: ['scene', 'load']),

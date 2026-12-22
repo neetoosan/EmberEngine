@@ -20,6 +20,8 @@ class _Tween {
   final Object? owner;
   double elapsed = 0;
   double delay;
+  /// Frozen while the game is paused by Logic rows ([EmberEngine.gamePaused]).
+  bool pausable = false;
   _Tween(this.duration, this.onUpdate, this.ease, this.onComplete, this.owner, this.delay);
 }
 
@@ -50,16 +52,21 @@ class EmberTween {
   }
 
   /// Runs [action] after [seconds].
-  static void delay(double seconds, void Function() action) => run(0.0001, (_) {}, delay: seconds, onComplete: action);
+  /// A [pausable] delay waits while the game is paused by Logic rows.
+  static void delay(double seconds, void Function() action, {bool pausable = false}) {
+    run(0.0001, (_) {}, delay: seconds, onComplete: action);
+    _active.last.pausable = pausable;
+  }
 
   static void cancel(Object owner) => _active.removeWhere((t) => identical(t.owner, owner));
 
   static void clear() => _active.clear();
 
   /// Advances every tween (called by the engine each frame with real time).
-  static void update(double dt) {
+  static void update(double dt, {bool gamePaused = false}) {
     if (_active.isEmpty) return;
     for (final t in List<_Tween>.from(_active)) {
+      if (gamePaused && t.pausable) continue;
       if (t.delay > 0) {
         t.delay -= dt;
         continue;

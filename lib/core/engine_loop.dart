@@ -207,6 +207,7 @@ class EmberEngine with ChangeNotifier {
     _runningSceneJson = null;
     spawnPoint = null;
     timeScale = 1;
+    gamePaused = false;
     EmberTween.clear();
     DialogueSystem.instance.close();
     UIRenderer.fade = 0;
@@ -263,14 +264,14 @@ class EmberEngine with ChangeNotifier {
   /// One frame of the running game: physics + scripts on scaled game time,
   /// then tweens, dialogue and UI hotkeys on real time.
   void _gameFrame(double dt) {
-    levelTime += dt * timeScale;
-    if (timeScale > 0) {
+    if (!gamePaused) levelTime += dt * timeScale;
+    if (timeScale > 0 && !gamePaused) {
       // Frames scripts ran in: a paused frame must not make every `clicked`
       // reader look gone.
       EmberScripts.instance.ticks++;
       _simulate(dt * timeScale);
     }
-    EmberTween.update(dt);
+    EmberTween.update(dt, gamePaused: gamePaused);
     DialogueSystem.instance.update(dt);
     UIRenderer.update(_activeScene);
     // "Saved on this device" values that changed, whoever changed them
@@ -440,6 +441,10 @@ class EmberEngine with ChangeNotifier {
   /// Tweens and UI keep running on real time.
   double timeScale = 1;
 
+  /// Paused by Logic rows ("Pause the game"): game time, physics, scripts and
+  /// Wait / every() timers stop; UI buttons, tweens and music keep going.
+  bool gamePaused = false;
+
   /// Game seconds since the current level started (scaled by [timeScale]).
   double levelTime = 0;
 
@@ -451,6 +456,7 @@ class EmberEngine with ChangeNotifier {
     EmberTween.clear();
     DialogueSystem.instance.close();
     timeScale = 1;
+    gamePaused = false;
     Doors.reset();
     loadScene(scene);
     Doors.placePlayerAtSpawn(scene);

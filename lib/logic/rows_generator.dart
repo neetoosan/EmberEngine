@@ -102,6 +102,7 @@ const _callbackOrder = [
   'onStart()',
   'onUpdate(dt)',
   'onTriggerEnter(other)',
+  'onTriggerExit(other)',
   'onDamaged(amount, source)',
   'onDeath(killer)',
   'onUIAction(action)',
@@ -452,7 +453,8 @@ GeneratedScript generateRows(RowsDoc doc, {required String logicName, bool trace
       continue;
     }
     final callback = event.callback!;
-    final hasOther = callback.contains('other');
+    // "While it touches" runs every frame for each object touching it.
+    final hasOther = callback.contains('other') || event.id == 'event.touching';
     final frame = event.isFrameEvent;
 
     String guard;
@@ -588,6 +590,49 @@ GeneratedScript generateRows(RowsDoc doc, {required String logicName, bool trace
     }
 
     switch (event.id) {
+      case 'event.touching':
+        // Enter and exit keep a list of what touches it; every frame the row
+        // runs for each of them (or once a second, starting right away).
+        final list = '_touching_${row.id}', tick = '_tick_${row.id}';
+        final String often;
+        try {
+          often = renderSlot(event.slot('often')!, row.event.args['often']);
+        } on SlotRenderError catch (e) {
+          problems.add(GenerationProblem(row.event.id, e.message));
+          continue;
+        }
+        final perSecond = often != 'frame';
+        final filter = guard.isEmpty ? 'true' : guard;
+        state.add('var $list = [];');
+        if (perSecond) state.add('var $tick = 0.0;');
+        final label = _label(event, row.event, cat);
+        final enter = groups.putIfAbsent('onTriggerEnter(other)', () => []);
+        enter.insertAll(0, [
+          ('// Row ${index + 1}: $label (starts)', row.id),
+          ('if (($filter) && !$list.contains(other)) {', row.id),
+          if (perSecond) ('  if ($list.isEmpty) $tick = 1;', row.id),
+          ('  $list.add(other);', row.id),
+          ('}', row.id),
+          if (enter.isNotEmpty) ('', null),
+        ]);
+        final exit = groups.putIfAbsent('onTriggerExit(other)', () => []);
+        if (exit.isNotEmpty) exit.add(('', null));
+        exit.add(('// Row ${index + 1}: $label (ends)', row.id));
+        exit.add(('$list.remove(other);', row.id));
+        lines.add(('$list.removeWhere((o) => !o.alive || !o.enabled);', row.id));
+        if (perSecond) {
+          lines.add(('$tick += dt;', row.id));
+          lines.add(('if ($tick >= 1 && $list.isNotEmpty) {', row.id));
+          lines.add(('  $tick = 0;', row.id));
+          lines.add(('  for (var other in $list) {', row.id));
+          body(2);
+          lines.add(('  }', row.id));
+          lines.add(('}', row.id));
+        } else {
+          lines.add(('for (var other in $list) {', row.id));
+          body(1);
+          lines.add(('}', row.id));
+        }
       case 'event.every':
         final v = '_every_${row.id}';
         String seconds;

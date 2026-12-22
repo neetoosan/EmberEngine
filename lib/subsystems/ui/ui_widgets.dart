@@ -565,7 +565,7 @@ class UIRenderer {
   /// Last pointer position in screen pixels (for button hover), or null.
   static Offset? pointer;
 
-  static bool _visible(EmberComponent c) => c.enabled && (c.entity?.enabled ?? false);
+  static bool _visible(EmberComponent c) => c.enabled && (c.entity?.activeInHierarchy ?? false);
 
   /// Painted before the scene's UI (set by the Story Player).
   static void Function(Canvas canvas, Rect view, double scale, EmberScene scene)? beforeUI;

@@ -1502,7 +1502,7 @@ class _GameHost extends HostType {
       'timeScale' => engine.timeScale,
       'level' => engine.activeScene.name,
       'levels' => engine.levelNames,
-      'paused' => engine.timeScale == 0,
+      'paused' => engine.timeScale == 0 || engine.gamePaused,
       'data' => _lib.gameData,
       'dialogueOpen' => DialogueSystem.instance.isOpen,
       'today' => () {
@@ -1521,6 +1521,7 @@ class _GameHost extends HostType {
         engine.timeScale = value is num ? value.toDouble().clamp(0, 10).toDouble() : throw ScriptArgumentError('timeScale should be a number');
       case 'paused':
         engine.timeScale = value == true ? 0 : 1;
+        if (value != true) engine.gamePaused = false;
       default:
         return false;
     }
@@ -1844,6 +1845,14 @@ void registerScriptApi() {
     if (file != null && a.isNotEmpty) LogicTrace.instance.ran(file, '${a[0]}');
     return null;
   });
+  g['pauseGame'] = _fn('pauseGame', (_) {
+    EmberEngine.instance.gamePaused = true;
+    return null;
+  });
+  g['resumeGame'] = _fn('resumeGame', (_) {
+    EmberEngine.instance.gamePaused = false;
+    return null;
+  });
   g['restart'] = _fn('restart', (_) {
     EmberEngine.instance.restartScene();
     return null;
@@ -1851,7 +1860,7 @@ void registerScriptApi() {
   g['after'] = _fn('after', (a) {
     final behavior = _lib.current;
     final fn = a.length > 1 ? a[1] : null;
-    EmberTween.delay(_num(a, 0, 'seconds'), () => _lib.callLater(behavior, fn, const []));
+    EmberTween.delay(_num(a, 0, 'seconds'), () => _lib.callLater(behavior, fn, const []), pausable: true);
     return null;
   });
   g['every'] = _fn('every', (a) {
@@ -1865,7 +1874,7 @@ void registerScriptApi() {
         if (handle.stopped || (behavior != null && !behavior.alive)) return;
         if (_lib.callLater(behavior, fn, const []) == false) return; // return false to stop
         schedule();
-      });
+      }, pausable: true);
     }
 
     schedule();

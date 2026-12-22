@@ -51,7 +51,7 @@ class UITextComponent extends EmberComponent {
   /// [scale] converts design pixels to screen pixels.
   static void paintAll(Canvas canvas, Rect view, double scale, EmberScene scene) {
     for (final t in scene.componentsOf<UITextComponent>()) {
-      if (t.enabled && t.text.isNotEmpty && (t.entity?.enabled ?? false)) t._paint(canvas, view, scale);
+      if (t.enabled && t.text.isNotEmpty && (t.entity?.activeInHierarchy ?? false)) t._paint(canvas, view, scale);
     }
   }
 
