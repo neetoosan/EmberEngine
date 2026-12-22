@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../core/crash_reporter.dart';
 import '../../core/version.dart';
 import '../theme/ember_theme.dart';
+import '../ui_primitives/compact_controls.dart';
 
 /// Version, what the engine includes (and doesn't yet), open-source licences,
 /// logs and a problem report. Used on the Hub's About page and in the
@@ -37,63 +38,174 @@ class AboutEmberContent extends StatelessWidget {
       children: [
         Row(
           children: [
-            const Icon(Icons.local_fire_department_rounded, color: EmberTheme.emberOrange, size: 28),
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [EmberTheme.accentFlame, EmberTheme.accentEmber],
+                ),
+                borderRadius: BorderRadius.circular(EmberTheme.radiusMd + 2),
+              ),
+              child: const Icon(
+                Icons.local_fire_department_rounded,
+                color: Colors.white,
+                size: 22,
+              ),
+            ),
             const SizedBox(width: 12),
-            Text(EmberVersion.productName, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
-            const SizedBox(width: 10),
-            Text('Version ${EmberVersion.version}', key: const ValueKey('about-version'), style: const TextStyle(color: Colors.white60, fontSize: 12)),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Text(
+                        EmberVersion.productName,
+                        style: const TextStyle(
+                          color: EmberTheme.textPrimary,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.2,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: EmberTheme.accentEmber.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: EmberTheme.accentEmber.withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: Text(
+                          'Version ${EmberVersion.version}',
+                          key: const ValueKey('about-version'),
+                          style: EmberTheme.monoSmallStyle.copyWith(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w600,
+                            color: EmberTheme.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  const Text(
+                    EmberVersion.copyright,
+                    key: ValueKey('about-copyright'),
+                    style: TextStyle(color: EmberTheme.textMuted, fontSize: 11),
+                  ),
+                ],
+              ),
+            ),
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 14),
         const Text(
           'A 2D-first game engine and editor built with Flutter. Make a game in the editor, script it in Ember Script, '
           'and export it as a Windows program, a web page or an Android app.',
-          style: TextStyle(color: Colors.white70, fontSize: 12, height: 1.5),
+          style: TextStyle(color: EmberTheme.textSecondary, fontSize: 12, height: 1.55),
         ),
-        const SizedBox(height: 6),
-        const Text(EmberVersion.copyright, key: ValueKey('about-copyright'), style: TextStyle(color: Colors.white38, fontSize: 11)),
-        const SizedBox(height: 16),
-        const Text("What's included", style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 18),
+        Row(
+          children: [
+            Text(
+              "WHAT'S INCLUDED",
+              style: EmberTheme.labelStyle.copyWith(
+                color: EmberTheme.textSecondary,
+                letterSpacing: 0.8,
+              ),
+            ),
+            const SizedBox(width: 8),
+            EmberPillBadge(
+              label: '${features.length}',
+              color: EmberTheme.accentGreen,
+            ),
+          ],
+        ),
         const SizedBox(height: 8),
-        for (final (title, desc) in features) _row(Icons.check_circle_rounded, Colors.greenAccent, title, desc),
-        const SizedBox(height: 10),
-        const Text('Not available yet', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold)),
+        Container(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
+          decoration: BoxDecoration(
+            color: EmberTheme.surfaceInput,
+            borderRadius: BorderRadius.circular(EmberTheme.radiusMd),
+            border: Border.all(color: EmberTheme.borderSubtle),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final (title, desc) in features)
+                _row(Icons.check_circle_rounded, EmberTheme.accentGreen, title, desc),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        Text(
+          'NOT AVAILABLE YET',
+          style: EmberTheme.labelStyle.copyWith(
+            color: EmberTheme.textSecondary,
+            letterSpacing: 0.8,
+          ),
+        ),
         const SizedBox(height: 8),
-        for (final item in notYet) _row(Icons.schedule_rounded, Colors.white38, item, ''),
-        const SizedBox(height: 16),
+        Container(
+          padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
+          decoration: BoxDecoration(
+            color: EmberTheme.surfaceInput,
+            borderRadius: BorderRadius.circular(EmberTheme.radiusMd),
+            border: Border.all(color: EmberTheme.borderSubtle),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final item in notYet)
+                _row(Icons.schedule_rounded, EmberTheme.textMuted, item, ''),
+            ],
+          ),
+        ),
+        const SizedBox(height: 18),
         Wrap(
           spacing: 8,
           runSpacing: 8,
           children: [
-            OutlinedButton.icon(
+            _actionButton(
               key: const ValueKey('about-licenses'),
+              icon: Icons.gavel_rounded,
+              label: 'Open-source licences',
               onPressed: () => showLicensePage(
                 context: context,
                 applicationName: EmberVersion.productName,
                 applicationVersion: EmberVersion.version,
-                applicationLegalese: '${EmberVersion.copyright}\nBuilt with Flutter, Flame, forge2d and other open-source packages listed here.',
+                applicationLegalese:
+                    '${EmberVersion.copyright}\nBuilt with Flutter, Flame, forge2d and other open-source packages listed here.',
               ),
-              icon: const Icon(Icons.gavel_rounded, size: 15),
-              label: const Text('Open-source licences', style: TextStyle(fontSize: 12)),
             ),
             if (!kIsWeb && CrashReporter.logDirectory != null)
-              OutlinedButton.icon(
+              _actionButton(
+                icon: Icons.folder_open_rounded,
+                label: 'Open log folder',
                 onPressed: CrashReporter.openLogFolder,
-                icon: const Icon(Icons.folder_open_rounded, size: 15),
-                label: const Text('Open log folder', style: TextStyle(fontSize: 12)),
               ),
-            OutlinedButton.icon(
+            _actionButton(
               key: const ValueKey('about-report'),
+              icon: Icons.copy_rounded,
+              label: 'Copy problem report',
               onPressed: () async {
                 await Clipboard.setData(ClipboardData(text: CrashReporter.problemReport()));
                 if (context.mounted) {
                   ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                    const SnackBar(content: Text('Problem report copied: paste it into your support message. It contains no project files.')),
+                    const SnackBar(
+                      content: Text(
+                        'Problem report copied: paste it into your support message. It contains no project files.',
+                      ),
+                    ),
                   );
                 }
               },
-              icon: const Icon(Icons.copy_rounded, size: 15),
-              label: const Text('Copy problem report', style: TextStyle(fontSize: 12)),
             ),
           ],
         ),
@@ -101,18 +213,59 @@ class AboutEmberContent extends StatelessWidget {
     );
   }
 
+  static Widget _actionButton({
+    Key? key,
+    required IconData icon,
+    required String label,
+    required VoidCallback onPressed,
+  }) =>
+      OutlinedButton.icon(
+        key: key,
+        style: OutlinedButton.styleFrom(
+          foregroundColor: EmberTheme.textPrimary,
+          backgroundColor: EmberTheme.surfaceCard,
+          side: const BorderSide(color: EmberTheme.borderMedium),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(EmberTheme.radiusMd),
+          ),
+        ),
+        onPressed: onPressed,
+        icon: Icon(icon, size: 14, color: EmberTheme.textSecondary),
+        label: Text(label, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w500)),
+      );
+
   static Widget _row(IconData icon, Color color, String title, String desc) => Padding(
-        padding: const EdgeInsets.only(bottom: 6),
+        padding: const EdgeInsets.only(bottom: 7),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(icon, color: color, size: 15),
+            Padding(
+              padding: const EdgeInsets.only(top: 1),
+              child: Icon(icon, color: color, size: 14),
+            ),
             const SizedBox(width: 8),
             Expanded(
               child: Text.rich(
                 TextSpan(children: [
-                  TextSpan(text: desc.isEmpty ? title : '$title: ', style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600)),
-                  if (desc.isNotEmpty) TextSpan(text: desc, style: const TextStyle(color: Colors.white60, fontSize: 11)),
+                  TextSpan(
+                    text: desc.isEmpty ? title : '$title: ',
+                    style: const TextStyle(
+                      color: EmberTheme.textPrimary,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      height: 1.35,
+                    ),
+                  ),
+                  if (desc.isNotEmpty)
+                    TextSpan(
+                      text: desc,
+                      style: const TextStyle(
+                        color: EmberTheme.textSecondary,
+                        fontSize: 11.5,
+                        height: 1.35,
+                      ),
+                    ),
                 ]),
               ),
             ),
@@ -127,9 +280,23 @@ class AboutEmberDialog {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: EmberTheme.panelBg,
-        content: const SizedBox(width: 560, child: SingleChildScrollView(child: AboutEmberContent())),
-        actions: [TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Close'))],
+        backgroundColor: EmberTheme.surfaceElevated,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(EmberTheme.radiusLg),
+          side: const BorderSide(color: EmberTheme.borderMedium),
+        ),
+        contentPadding: const EdgeInsets.fromLTRB(24, 22, 24, 12),
+        content: const SizedBox(
+          width: 560,
+          child: SingleChildScrollView(child: AboutEmberContent()),
+        ),
+        actionsPadding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Close'),
+          ),
+        ],
       ),
     );
   }

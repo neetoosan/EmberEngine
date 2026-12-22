@@ -3,11 +3,61 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import '../panels/about_panel.dart';
 import '../theme/ember_theme.dart';
+import '../ui_primitives/compact_controls.dart';
 import 'project_manifest.dart';
 import 'project_storage.dart';
 import 'template_manifest.dart';
 import '../../core/touch_layout.dart';
 import 'project_package.dart';
+
+enum _TemplateFilter {
+  all('All'),
+  twoD('2D'),
+  threeD('3D'),
+  visualLogic('Visual Logic');
+
+  final String label;
+  const _TemplateFilter(this.label);
+}
+
+Color _pipelineColor(RenderPipelineMode mode) => switch (mode) {
+      RenderPipelineMode.twoD => EmberTheme.accentFlame,
+      RenderPipelineMode.threeD => EmberTheme.accentEmber,
+      RenderPipelineMode.hybrid => EmberTheme.accentAmber,
+    };
+
+String _formatRelativeTime(DateTime timestamp) {
+  final diff = DateTime.now().difference(timestamp);
+  if (diff.isNegative || diff.inSeconds < 60) return 'Just now';
+  if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
+  if (diff.inHours < 24) return '${diff.inHours}h ago';
+  if (diff.inDays < 30) return '${diff.inDays}d ago';
+  final months = (diff.inDays / 30).floor();
+  return '${months}mo ago';
+}
+
+bool _matchesTemplateFilter(ProjectTemplate t, _TemplateFilter filter) {
+  switch (filter) {
+    case _TemplateFilter.all:
+      return true;
+    case _TemplateFilter.twoD:
+      return t.defaultPipeline == RenderPipelineMode.twoD;
+    case _TemplateFilter.threeD:
+      return t.defaultPipeline == RenderPipelineMode.threeD;
+    case _TemplateFilter.visualLogic:
+      if (t.type == ProjectTemplateType.platformerBlocks ||
+          t.type == ProjectTemplateType.flappyBlocks ||
+          t.type == ProjectTemplateType.tapBlocks) {
+        return true;
+      }
+      final title = t.title.toLowerCase();
+      if (title.contains('logic') || title.contains('blocks')) return true;
+      return t.tags.any((tag) {
+        final lower = tag.toLowerCase();
+        return lower.contains('logic') || lower.contains('blocks');
+      });
+  }
+}
 
 /// Full-screen Startup Hub / Project Launcher for Ember Engine.
 class ProjectLauncherScreen extends StatefulWidget {
@@ -25,6 +75,7 @@ class ProjectLauncherScreen extends StatefulWidget {
 class _ProjectLauncherScreenState extends State<ProjectLauncherScreen> {
   int _selectedNavIndex = 0; // 0: Templates, 1: Recent, 2: Open/Import, 3: About
   String _searchQuery = '';
+  _TemplateFilter _templateFilter = _TemplateFilter.all;
   final TextEditingController _searchController = TextEditingController();
 
   @override
@@ -44,9 +95,20 @@ class _ProjectLauncherScreenState extends State<ProjectLauncherScreen> {
     );
   }
 
+  void _clearFilters() {
+    _searchController.clear();
+    setState(() {
+      _searchQuery = '';
+      _templateFilter = _TemplateFilter.all;
+    });
+  }
+
   void _showError(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), backgroundColor: Colors.redAccent),
+      SnackBar(
+        content: Text(message, style: const TextStyle(color: EmberTheme.textPrimary)),
+        backgroundColor: EmberTheme.accentRed,
+      ),
     );
   }
 
@@ -84,12 +146,19 @@ class _ProjectLauncherScreenState extends State<ProjectLauncherScreen> {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: EmberTheme.panelBg,
+        backgroundColor: EmberTheme.surfaceElevated,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(EmberTheme.radiusLg),
+          side: const BorderSide(color: EmberTheme.borderMedium),
+        ),
         title: const Row(
           children: [
-            Icon(Icons.archive_outlined, color: EmberTheme.emberOrange, size: 20),
+            Icon(Icons.archive_outlined, color: EmberTheme.accentEmber, size: 20),
             SizedBox(width: 8),
-            Text('Import .emberpkg Package', style: TextStyle(color: Colors.white, fontSize: 16)),
+            Text(
+              'Import .emberpkg Package',
+              style: TextStyle(color: EmberTheme.textPrimary, fontSize: 15, fontWeight: FontWeight.w600),
+            ),
           ],
         ),
         content: SizedBox(
@@ -100,19 +169,26 @@ class _ProjectLauncherScreenState extends State<ProjectLauncherScreen> {
             children: [
               const Text(
                 'Paste the JSON content of an exported .emberpkg bundle to restore the project and its scenes:',
-                style: TextStyle(color: Colors.white70, fontSize: 12),
+                style: TextStyle(color: EmberTheme.textSecondary, fontSize: 12, height: 1.4),
               ),
               const SizedBox(height: 12),
               TextField(
                 controller: textController,
                 maxLines: 8,
-                style: const TextStyle(fontFamily: 'monospace', fontSize: 11, color: Colors.white),
+                style: EmberTheme.codeStyle.copyWith(fontSize: 11),
                 decoration: InputDecoration(
                   hintText: '{\n  "signature": "EMBER_ENGINE_PROJECT_PACKAGE", ...\n}',
-                  hintStyle: const TextStyle(color: Colors.white30),
+                  hintStyle: const TextStyle(color: EmberTheme.textMuted),
                   filled: true,
-                  fillColor: EmberTheme.canvasBg,
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(4), borderSide: BorderSide.none),
+                  fillColor: EmberTheme.surfaceInput,
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(EmberTheme.radiusMd),
+                    borderSide: const BorderSide(color: EmberTheme.borderSubtle),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(EmberTheme.radiusMd),
+                    borderSide: const BorderSide(color: EmberTheme.accentEmber),
+                  ),
                 ),
               ),
             ],
@@ -121,10 +197,14 @@ class _ProjectLauncherScreenState extends State<ProjectLauncherScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel', style: TextStyle(color: Colors.white60)),
+            child: const Text('Cancel', style: TextStyle(color: EmberTheme.textSecondary)),
           ),
           ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(backgroundColor: EmberTheme.emberOrange),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: EmberTheme.accentEmber,
+              foregroundColor: Colors.white,
+              elevation: 0,
+            ),
             onPressed: () {
               final raw = textController.text.trim();
               if (raw.isEmpty) return;
@@ -136,7 +216,10 @@ class _ProjectLauncherScreenState extends State<ProjectLauncherScreen> {
                 widget.onOpenProject(project);
               } catch (e) {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(content: Text('Failed to import package: $e'), backgroundColor: Colors.redAccent),
+                  SnackBar(
+                    content: Text('Failed to import package: $e'),
+                    backgroundColor: EmberTheme.accentRed,
+                  ),
                 );
               }
             },
@@ -151,13 +234,10 @@ class _ProjectLauncherScreenState extends State<ProjectLauncherScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: EmberTheme.canvasBg,
+      backgroundColor: EmberTheme.surfaceCanvas,
       body: Row(
         children: [
-          // Left Navigation Sidebar
           _buildSidebar(),
-
-          // Main Content View
           Expanded(
             child: Column(
               children: [
@@ -185,46 +265,53 @@ class _ProjectLauncherScreenState extends State<ProjectLauncherScreen> {
     return Container(
       width: 240,
       decoration: const BoxDecoration(
-        color: EmberTheme.panelBg,
-        border: Border(right: BorderSide(color: EmberTheme.borderMuted)),
+        color: EmberTheme.surfacePanel,
+        border: Border(right: BorderSide(color: EmberTheme.borderMedium)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Brand Logo
+          // Brand Logo (signature 2D Teal -> 3D Indigo gradient)
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 20),
             child: Row(
               children: [
                 Container(
-                  width: 36,
-                  height: 36,
+                  width: 34,
+                  height: 34,
                   decoration: BoxDecoration(
-                    color: EmberTheme.emberOrange.withAlpha(50),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: EmberTheme.emberOrange, width: 1.5),
+                    gradient: const LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [EmberTheme.accentFlame, EmberTheme.accentEmber],
+                    ),
+                    borderRadius: BorderRadius.circular(EmberTheme.radiusMd + 2),
                   ),
-                  child: const Icon(Icons.local_fire_department_rounded, color: EmberTheme.emberOrange, size: 22),
+                  child: const Icon(
+                    Icons.local_fire_department_rounded,
+                    color: Colors.white,
+                    size: 20,
+                  ),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 11),
                 const Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       'EMBER',
                       style: TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 16,
+                        color: EmberTheme.textPrimary,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 15,
                         letterSpacing: 2.0,
                       ),
                     ),
                     Text(
                       'GAME ENGINE',
                       style: TextStyle(
-                        color: EmberTheme.emberOrange,
+                        color: EmberTheme.textMuted,
                         fontSize: 9,
-                        letterSpacing: 1.2,
+                        letterSpacing: 1.4,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -234,40 +321,81 @@ class _ProjectLauncherScreenState extends State<ProjectLauncherScreen> {
             ),
           ),
 
-          const Divider(color: EmberTheme.borderMuted, height: 1),
+          const Divider(color: EmberTheme.borderSubtle, height: 1),
           const SizedBox(height: 12),
 
-          // Navigation Links
-          _buildNavItem(0, 'Project Templates', Icons.dashboard_customize_rounded),
-          _buildNavItem(1, 'Recent Projects', Icons.history_rounded),
-          _buildNavItem(2, 'Open & Import', Icons.folder_open_rounded),
-          _buildNavItem(3, 'About', Icons.info_outline_rounded),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 4),
+            child: Text(
+              'WORKSPACE',
+              style: EmberTheme.labelStyle.copyWith(
+                color: EmberTheme.textMuted,
+                fontSize: 9.5,
+                letterSpacing: 1.0,
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+
+          _SidebarNavItem(
+            label: 'Project Templates',
+            icon: Icons.dashboard_customize_rounded,
+            isSelected: _selectedNavIndex == 0,
+            onTap: () => setState(() => _selectedNavIndex = 0),
+          ),
+          _SidebarNavItem(
+            label: 'Recent Projects',
+            icon: Icons.history_rounded,
+            isSelected: _selectedNavIndex == 1,
+            onTap: () => setState(() => _selectedNavIndex = 1),
+          ),
+          _SidebarNavItem(
+            label: 'Open & Import',
+            icon: Icons.folder_open_rounded,
+            isSelected: _selectedNavIndex == 2,
+            onTap: () => setState(() => _selectedNavIndex = 2),
+          ),
+          _SidebarNavItem(
+            label: 'About',
+            icon: Icons.info_outline_rounded,
+            isSelected: _selectedNavIndex == 3,
+            onTap: () => setState(() => _selectedNavIndex = 3),
+          ),
 
           const Spacer(),
 
-          // Quick Action: New Project
+          const Divider(color: EmberTheme.borderSubtle, height: 1),
           Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(14),
             child: SizedBox(
               width: double.infinity,
-              height: 40,
+              height: 36,
               child: ElevatedButton.icon(
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: EmberTheme.emberOrange,
+                  backgroundColor: EmberTheme.accentEmber,
                   foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(EmberTheme.radiusMd),
+                  ),
                 ),
                 onPressed: () => _openNewProjectWizard(),
-                icon: const Icon(Icons.add_rounded, size: 18),
-                label: const Text('New Project', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+                icon: const Icon(Icons.add_rounded, size: 17),
+                label: const Text(
+                  'New Project',
+                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5),
+                ),
               ),
             ),
           ),
           Padding(
-            padding: const EdgeInsets.only(left: 16, right: 16, bottom: 16),
+            padding: const EdgeInsets.only(left: 16, right: 16, bottom: 14),
             child: Text(
               'v1.0.0 • Pure Dart & Flutter ECS',
-              style: TextStyle(color: Colors.white.withAlpha(80), fontSize: 10),
+              style: EmberTheme.monoSmallStyle.copyWith(
+                color: EmberTheme.textMuted,
+                fontSize: 9.5,
+              ),
             ),
           ),
         ],
@@ -275,49 +403,12 @@ class _ProjectLauncherScreenState extends State<ProjectLauncherScreen> {
     );
   }
 
-  Widget _buildNavItem(int index, String label, IconData icon) {
-    final isSelected = _selectedNavIndex == index;
-    return InkWell(
-      onTap: () => setState(() => _selectedNavIndex = index),
-      child: Container(
-        margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-        decoration: BoxDecoration(
-          color: isSelected ? EmberTheme.emberOrange.withAlpha(30) : Colors.transparent,
-          borderRadius: BorderRadius.circular(6),
-          border: isSelected ? Border.all(color: EmberTheme.emberOrange.withAlpha(80)) : null,
-        ),
-        child: Row(
-          children: [
-            Icon(
-              icon,
-              size: 18,
-              color: isSelected ? EmberTheme.emberOrange : Colors.white60,
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                label,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: isSelected ? Colors.white : Colors.white70,
-                  fontSize: 13,
-                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _buildTopHeader() {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
       decoration: const BoxDecoration(
-        color: EmberTheme.panelBg,
-        border: Border(bottom: BorderSide(color: EmberTheme.borderMuted)),
+        color: EmberTheme.surfaceElevated,
+        border: Border(bottom: BorderSide(color: EmberTheme.borderMedium)),
       ),
       child: Row(
         children: [
@@ -328,34 +419,39 @@ class _ProjectLauncherScreenState extends State<ProjectLauncherScreen> {
                 Text(
                   _getTitleForTab(),
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
+                  style: const TextStyle(
+                    color: EmberTheme.textPrimary,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.2,
+                  ),
                 ),
                 const SizedBox(height: 2),
                 Text(
                   _getSubtitleForTab(),
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: Colors.white.withAlpha(150), fontSize: 11),
+                  style: const TextStyle(color: EmberTheme.textSecondary, fontSize: 11.5),
                 ),
               ],
             ),
           ),
           const SizedBox(width: 16),
-          // Search Field (active for Recents & Templates)
           if (_selectedNavIndex == 0 || _selectedNavIndex == 1)
             SizedBox(
-              width: 260,
-              height: 36,
+              width: 264,
+              height: 34,
               child: TextField(
                 controller: _searchController,
                 onChanged: (v) => setState(() => _searchQuery = v),
-                style: const TextStyle(fontSize: 12, color: Colors.white),
+                style: const TextStyle(fontSize: 12, color: EmberTheme.textPrimary),
                 decoration: InputDecoration(
                   hintText: 'Search projects or templates...',
-                  hintStyle: const TextStyle(color: Colors.white38, fontSize: 11),
-                  prefixIcon: const Icon(Icons.search, size: 16, color: Colors.white38),
+                  hintStyle: const TextStyle(color: EmberTheme.textMuted, fontSize: 11.5),
+                  prefixIcon: const Icon(Icons.search_rounded, size: 15, color: EmberTheme.textMuted),
                   suffixIcon: _searchQuery.isNotEmpty
                       ? IconButton(
-                          icon: const Icon(Icons.clear, size: 14, color: Colors.white54),
+                          padding: EdgeInsets.zero,
+                          icon: const Icon(Icons.clear_rounded, size: 14, color: EmberTheme.textSecondary),
                           onPressed: () {
                             _searchController.clear();
                             setState(() => _searchQuery = '');
@@ -363,9 +459,16 @@ class _ProjectLauncherScreenState extends State<ProjectLauncherScreen> {
                         )
                       : null,
                   filled: true,
-                  fillColor: EmberTheme.canvasBg,
+                  fillColor: EmberTheme.surfaceInput,
                   contentPadding: EdgeInsets.zero,
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(6), borderSide: BorderSide.none),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(EmberTheme.radiusMd),
+                    borderSide: const BorderSide(color: EmberTheme.borderSubtle),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(EmberTheme.radiusMd),
+                    borderSide: const BorderSide(color: EmberTheme.accentEmber),
+                  ),
                 ),
               ),
             ),
@@ -405,151 +508,146 @@ class _ProjectLauncherScreenState extends State<ProjectLauncherScreen> {
   // --- Views ---
 
   Widget _buildTemplatesView() {
-    final query = _searchQuery.toLowerCase();
+    final query = _searchQuery.trim().toLowerCase();
     final templates = TemplateCatalog.templates.where((t) {
+      if (!_matchesTemplateFilter(t, _templateFilter)) return false;
       if (query.isEmpty) return true;
       return t.title.toLowerCase().contains(query) ||
+          t.subtitle.toLowerCase().contains(query) ||
           t.description.toLowerCase().contains(query) ||
           t.tags.any((tag) => tag.toLowerCase().contains(query));
     }).toList();
 
-    return Padding(
-      padding: const EdgeInsets.all(24),
-      child: GridView.builder(
-        itemCount: templates.length,
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 2,
-          crossAxisSpacing: 18,
-          mainAxisSpacing: 18,
-          childAspectRatio: 1.5,
-        ),
-        itemBuilder: (ctx, idx) {
-          final t = templates[idx];
-          return _buildTemplateCard(t);
-        },
-      ),
-    );
-  }
-
-  Widget _buildTemplateCard(ProjectTemplate t) {
-    return Container(
-      decoration: BoxDecoration(
-        color: EmberTheme.panelBg,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: EmberTheme.borderMuted),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withAlpha(40),
-            blurRadius: 8,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(10),
-          onTap: () => _openNewProjectWizard(t),
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+    return LayoutBuilder(
+      builder: (ctx, constraints) {
+        final crossAxisCount = constraints.maxWidth >= 1240
+            ? 3
+            : constraints.maxWidth >= 780
+                ? 2
+                : 1;
+        return CustomScrollView(
+          slivers: [
+            // Pipeline Filter Bar (scrolls cleanly with content so cards have full height)
+            SliverToBoxAdapter(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 10),
+                decoration: const BoxDecoration(
+                  color: EmberTheme.surfaceCanvas,
+                  border: Border(bottom: BorderSide(color: EmberTheme.borderSubtle)),
+                ),
+                child: Row(
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: t.accentColor.withAlpha(40),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Icon(t.icon, color: t.accentColor, size: 24),
-                    ),
-                    const SizedBox(width: 14),
                     Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          Text(
-                            t.title,
-                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 15),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            t.subtitle,
-                            style: TextStyle(color: Colors.white.withAlpha(160), fontSize: 11),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                          for (final filter in _TemplateFilter.values)
+                            _PipelineFilterChip(
+                              label: filter.label,
+                              isSelected: _templateFilter == filter,
+                              accentColor: switch (filter) {
+                                _TemplateFilter.all => EmberTheme.accentEmber,
+                                _TemplateFilter.twoD => EmberTheme.accentFlame,
+                                _TemplateFilter.threeD => EmberTheme.accentEmber,
+                                _TemplateFilter.visualLogic => EmberTheme.accentGreen,
+                              },
+                              onTap: () => setState(() => _templateFilter = filter),
+                            ),
                         ],
                       ),
                     ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: EmberTheme.canvasBg,
-                        borderRadius: BorderRadius.circular(4),
-                        border: Border.all(color: EmberTheme.borderMuted),
-                      ),
-                      child: Text(
-                        t.defaultPipeline.shortCode,
-                        style: TextStyle(
-                          color: t.accentColor,
-                          fontSize: 10,
-                          fontWeight: FontWeight.bold,
+                    const SizedBox(width: 12),
+                    EmberPillBadge(
+                      label: '${templates.length} ${templates.length == 1 ? 'template' : 'templates'}',
+                      color: EmberTheme.textSecondary,
+                      backgroundColor: EmberTheme.surfaceElevated,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+            // Responsive Grid or Empty State
+            if (templates.isEmpty)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 52,
+                        height: 52,
+                        decoration: BoxDecoration(
+                          color: EmberTheme.surfaceCard,
+                          borderRadius: BorderRadius.circular(EmberTheme.radiusLg),
+                          border: Border.all(color: EmberTheme.borderMedium),
+                        ),
+                        child: const Icon(
+                          Icons.search_off_rounded,
+                          size: 24,
+                          color: EmberTheme.textMuted,
                         ),
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  t.description,
-                  style: TextStyle(color: Colors.white.withAlpha(180), fontSize: 11, height: 1.4),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: t.tags.map((tag) {
-                    return Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: EmberTheme.canvasBg,
-                        borderRadius: BorderRadius.circular(3),
+                      const SizedBox(height: 14),
+                      const Text(
+                        'No matching templates',
+                        style: TextStyle(
+                          color: EmberTheme.textPrimary,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
-                      child: Text(tag, style: const TextStyle(color: Colors.white60, fontSize: 9)),
-                    );
-                  }).toList(),
-                ),
-                const Spacer(),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      '${t.features.length} core features bundled',
-                      style: TextStyle(color: Colors.white.withAlpha(120), fontSize: 10),
-                    ),
-                    ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: t.accentColor,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Try a different search term or reset the pipeline filter.',
+                        style: TextStyle(color: EmberTheme.textMuted, fontSize: 12),
                       ),
-                      onPressed: () => _openNewProjectWizard(t),
-                      icon: const Icon(Icons.play_arrow_rounded, size: 16),
-                      label: const Text('Create Project', style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
-                    ),
-                  ],
+                      const SizedBox(height: 16),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: EmberTheme.textPrimary,
+                          backgroundColor: EmberTheme.surfaceCard,
+                          side: const BorderSide(color: EmberTheme.borderHighlight),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(EmberTheme.radiusMd),
+                          ),
+                        ),
+                        onPressed: _clearFilters,
+                        icon: const Icon(Icons.filter_alt_off_rounded, size: 15),
+                        label: const Text('Clear filters', style: TextStyle(fontSize: 12)),
+                      ),
+                    ],
+                  ),
                 ),
-              ],
-            ),
-          ),
-        ),
-      ),
+              )
+            else
+              SliverPadding(
+                padding: const EdgeInsets.all(24),
+                sliver: SliverGrid(
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: crossAxisCount,
+                    crossAxisSpacing: 16,
+                    mainAxisSpacing: 16,
+                    mainAxisExtent: 236,
+                  ),
+                  delegate: SliverChildBuilderDelegate(
+                    (ctx, idx) {
+                      final t = templates[idx];
+                      return _TemplateCard(
+                        template: t,
+                        onTap: () => _openNewProjectWizard(t),
+                      );
+                    },
+                    childCount: templates.length,
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 
@@ -557,19 +655,70 @@ class _ProjectLauncherScreenState extends State<ProjectLauncherScreen> {
     final recents = RecentProjectsManager.instance.search(_searchQuery);
 
     if (recents.isEmpty) {
+      final hasQuery = _searchQuery.trim().isNotEmpty;
       return Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.folder_open_rounded, size: 48, color: Colors.white.withAlpha(60)),
-            const SizedBox(height: 12),
-            const Text('No recent projects found', style: TextStyle(color: Colors.white70, fontSize: 14)),
-            const SizedBox(height: 16),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: EmberTheme.emberOrange),
-              onPressed: () => _openNewProjectWizard(),
-              child: const Text('Create New Project'),
+            Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(
+                color: EmberTheme.surfaceCard,
+                borderRadius: BorderRadius.circular(EmberTheme.radiusLg),
+                border: Border.all(color: EmberTheme.borderMedium),
+              ),
+              child: const Icon(
+                Icons.folder_open_rounded,
+                size: 26,
+                color: EmberTheme.textMuted,
+              ),
             ),
+            const SizedBox(height: 14),
+            Text(
+              hasQuery ? 'No matching recent projects' : 'No recent projects yet',
+              style: const TextStyle(
+                color: EmberTheme.textPrimary,
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              hasQuery
+                  ? 'Clear your search to see all recent projects.'
+                  : 'Create a project from a starter template to get started.',
+              style: const TextStyle(color: EmberTheme.textMuted, fontSize: 12),
+            ),
+            const SizedBox(height: 16),
+            if (hasQuery)
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: EmberTheme.textPrimary,
+                  backgroundColor: EmberTheme.surfaceCard,
+                  side: const BorderSide(color: EmberTheme.borderHighlight),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(EmberTheme.radiusMd),
+                  ),
+                ),
+                onPressed: () {
+                  _searchController.clear();
+                  setState(() => _searchQuery = '');
+                },
+                icon: const Icon(Icons.clear_rounded, size: 15),
+                label: const Text('Clear search', style: TextStyle(fontSize: 12)),
+              )
+            else
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: EmberTheme.accentEmber,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                ),
+                onPressed: () => _openNewProjectWizard(),
+                icon: const Icon(Icons.add_rounded, size: 16),
+                label: const Text('Create New Project'),
+              ),
           ],
         ),
       );
@@ -580,188 +729,85 @@ class _ProjectLauncherScreenState extends State<ProjectLauncherScreen> {
       itemCount: recents.length,
       itemBuilder: (ctx, idx) {
         final item = recents[idx];
-        return Container(
-          margin: const EdgeInsets.only(bottom: 12),
-          decoration: BoxDecoration(
-            color: EmberTheme.panelBg,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: EmberTheme.borderMuted),
-          ),
-          child: ListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-            leading: Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: EmberTheme.canvasBg,
-                borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: EmberTheme.borderMuted),
-              ),
-              child: Center(
-                child: Text(
-                  item.renderPipeline.shortCode,
-                  style: const TextStyle(color: EmberTheme.emberOrange, fontWeight: FontWeight.bold, fontSize: 11),
-                ),
-              ),
-            ),
-            title: Row(
-              children: [
-                Text(item.name, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14)),
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: EmberTheme.canvasBg,
-                    borderRadius: BorderRadius.circular(3),
-                  ),
-                  child: Text(item.templateName, style: const TextStyle(color: Colors.white54, fontSize: 9)),
-                ),
-              ],
-            ),
-            subtitle: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const SizedBox(height: 4),
-                Text(item.path, style: TextStyle(color: Colors.white.withAlpha(140), fontSize: 11)),
-                if (_isMissing(item)) ...[
-                  const SizedBox(height: 2),
-                  const Text('Folder not found: it was moved, renamed or deleted.', style: TextStyle(color: Colors.amberAccent, fontSize: 10)),
-                ],
-                if (item.previewSnippet != null) ...[
-                  const SizedBox(height: 2),
-                  Text(item.previewSnippet!, style: const TextStyle(color: Colors.white38, fontSize: 10)),
-                ],
-              ],
-            ),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                IconButton(
-                  tooltip: item.isPinned ? 'Unpin project' : 'Pin project',
-                  icon: Icon(
-                    item.isPinned ? Icons.push_pin : Icons.push_pin_outlined,
-                    size: 16,
-                    color: item.isPinned ? EmberTheme.emberOrange : Colors.white38,
-                  ),
-                  onPressed: () {
-                    setState(() {
-                      RecentProjectsManager.instance.togglePin(item.id);
-                    });
-                  },
-                ),
-                IconButton(
-                  tooltip: 'Remove from recents',
-                  icon: const Icon(Icons.close, size: 16, color: Colors.white38),
-                  onPressed: () {
-                    setState(() {
-                      RecentProjectsManager.instance.removeRecent(item.id);
-                    });
-                  },
-                ),
-                const SizedBox(width: 8),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: EmberTheme.surfaceBg,
-                    foregroundColor: Colors.white,
-                    side: const BorderSide(color: EmberTheme.borderMuted),
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                  ),
-                  onPressed: _isMissing(item)
-                      ? () => setState(() => RecentProjectsManager.instance.removeRecent(item.id))
-                      : () => _openFromDisk(item.path),
-                  child: Text(_isMissing(item) ? 'Remove from list' : 'Open Project', style: const TextStyle(fontSize: 11)),
-                ),
-              ],
-            ),
-          ),
+        final isMissing = _isMissing(item);
+        return _RecentProjectRow(
+          item: item,
+          isMissing: isMissing,
+          onTogglePin: () {
+            setState(() {
+              RecentProjectsManager.instance.togglePin(item.id);
+            });
+          },
+          onRemove: () {
+            setState(() {
+              RecentProjectsManager.instance.removeRecent(item.id);
+            });
+          },
+          onOpen: isMissing
+              ? () => setState(() => RecentProjectsManager.instance.removeRecent(item.id))
+              : () => _openFromDisk(item.path),
         );
       },
     );
   }
 
   Widget _buildOpenImportView() {
-    return Padding(
-      padding: const EdgeInsets.all(32),
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(28),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Open or Import Project Packages', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 6),
+          const Text(
+            'Open or Import Project Packages',
+            style: TextStyle(
+              color: EmberTheme.textPrimary,
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 5),
           const Text(
             'Ember Engine projects can be restored from disk folders or imported as single-file portable packages.',
-            style: TextStyle(color: Colors.white60, fontSize: 12),
+            style: TextStyle(color: EmberTheme.textSecondary, fontSize: 12),
           ),
-          const SizedBox(height: 24),
-          Row(
-            children: [
-              Expanded(
-                child: _buildImportCard(
-                  title: 'Import .emberpkg Package',
-                  subtitle: 'Restore a complete single-file project archive (Scenes, Scripts, and Assets)',
-                  icon: Icons.inventory_2_rounded,
-                  accentColor: EmberTheme.emberOrange,
-                  buttonLabel: 'Import Package JSON',
-                  onTap: _openImportPackageDialog,
-                ),
-              ),
-              const SizedBox(width: 20),
-              Expanded(
-                child: _buildImportCard(
-                  title: 'Open Existing Project Folder',
-                  subtitle: 'Browse your local filesystem for a folder containing ${ProjectStorage.manifestFileName}',
-                  icon: Icons.folder_open_rounded,
-                  accentColor: const Color(0xFF3B82F6),
-                  buttonLabel: 'Browse Folder',
-                  onTap: _browseForProject,
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
+          const SizedBox(height: 20),
+          LayoutBuilder(
+            builder: (ctx, constraints) {
+              final packageCard = _ImportCard(
+                title: 'Import .emberpkg Package',
+                subtitle: 'Restore a complete single-file project archive (Scenes, Scripts, and Assets)',
+                icon: Icons.inventory_2_rounded,
+                accentColor: EmberTheme.accentEmber,
+                buttonLabel: 'Import Package JSON',
+                onTap: _openImportPackageDialog,
+              );
+              final folderCard = _ImportCard(
+                title: 'Open Existing Project Folder',
+                subtitle: 'Browse your local filesystem for a folder containing ${ProjectStorage.manifestFileName}',
+                icon: Icons.folder_open_rounded,
+                accentColor: EmberTheme.accentFlame,
+                buttonLabel: 'Browse Folder',
+                onTap: _browseForProject,
+              );
 
-  Widget _buildImportCard({
-    required String title,
-    required String subtitle,
-    required IconData icon,
-    required Color accentColor,
-    required String buttonLabel,
-    required VoidCallback onTap,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(24),
-      decoration: BoxDecoration(
-        color: EmberTheme.panelBg,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: EmberTheme.borderMuted),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: accentColor.withAlpha(40),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Icon(icon, color: accentColor, size: 28),
-          ),
-          const SizedBox(height: 16),
-          Text(title, style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 6),
-          Text(subtitle, style: TextStyle(color: Colors.white.withAlpha(160), fontSize: 11, height: 1.4)),
-          const SizedBox(height: 24),
-          ElevatedButton.icon(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: accentColor,
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            ),
-            onPressed: onTap,
-            icon: const Icon(Icons.arrow_forward_rounded, size: 16),
-            label: Text(buttonLabel, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+              if (constraints.maxWidth < 680) {
+                return Column(
+                  children: [
+                    packageCard,
+                    const SizedBox(height: 16),
+                    folderCard,
+                  ],
+                );
+              }
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: packageCard),
+                  const SizedBox(width: 16),
+                  Expanded(child: folderCard),
+                ],
+              );
+            },
           ),
         ],
       ),
@@ -770,15 +816,654 @@ class _ProjectLauncherScreenState extends State<ProjectLauncherScreen> {
 
   Widget _buildAboutView() {
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(32),
-      child: Container(
-        padding: const EdgeInsets.all(24),
-        decoration: BoxDecoration(
-          color: EmberTheme.panelBg,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: EmberTheme.borderMuted),
+      padding: const EdgeInsets.all(28),
+      child: Align(
+        alignment: Alignment.topLeft,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 860),
+          child: Container(
+            padding: const EdgeInsets.all(24),
+            decoration: BoxDecoration(
+              color: EmberTheme.surfaceCard,
+              borderRadius: BorderRadius.circular(EmberTheme.radiusLg),
+              border: Border.all(color: EmberTheme.borderMedium),
+            ),
+            child: const AboutEmberContent(),
+          ),
         ),
-        child: const AboutEmberContent(),
+      ),
+    );
+  }
+}
+
+class _SidebarNavItem extends StatefulWidget {
+  final String label;
+  final IconData icon;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  const _SidebarNavItem({
+    required this.label,
+    required this.icon,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  @override
+  State<_SidebarNavItem> createState() => _SidebarNavItemState();
+}
+
+class _SidebarNavItemState extends State<_SidebarNavItem> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = widget.isSelected
+        ? EmberTheme.accentEmber.withValues(alpha: 0.14)
+        : (_hovered ? EmberTheme.surfaceHover : Colors.transparent);
+    final borderColor = widget.isSelected
+        ? EmberTheme.accentEmber.withValues(alpha: 0.4)
+        : Colors.transparent;
+    final iconColor = widget.isSelected
+        ? EmberTheme.accentEmber
+        : (_hovered ? EmberTheme.textPrimary : EmberTheme.textSecondary);
+    final textColor = widget.isSelected
+        ? EmberTheme.textPrimary
+        : (_hovered ? EmberTheme.textPrimary : EmberTheme.textSecondary);
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 110),
+          margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(EmberTheme.radiusMd),
+            border: Border.all(color: borderColor),
+          ),
+          child: Row(
+            children: [
+              Icon(widget.icon, size: 17, color: iconColor),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Text(
+                  widget.label,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: textColor,
+                    fontSize: 12.5,
+                    fontWeight: widget.isSelected ? FontWeight.w600 : FontWeight.w500,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PipelineFilterChip extends StatefulWidget {
+  final String label;
+  final bool isSelected;
+  final Color accentColor;
+  final VoidCallback onTap;
+
+  const _PipelineFilterChip({
+    required this.label,
+    required this.isSelected,
+    required this.accentColor,
+    required this.onTap,
+  });
+
+  @override
+  State<_PipelineFilterChip> createState() => _PipelineFilterChipState();
+}
+
+class _PipelineFilterChipState extends State<_PipelineFilterChip> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = widget.isSelected
+        ? widget.accentColor.withValues(alpha: 0.16)
+        : (_hovered ? EmberTheme.surfaceHover : EmberTheme.surfaceElevated);
+    final borderColor = widget.isSelected
+        ? widget.accentColor.withValues(alpha: 0.55)
+        : (_hovered ? EmberTheme.borderHighlight : EmberTheme.borderSubtle);
+    final fg = widget.isSelected
+        ? widget.accentColor
+        : (_hovered ? EmberTheme.textPrimary : EmberTheme.textSecondary);
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 110),
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: borderColor),
+          ),
+          child: Text(
+            widget.label,
+            style: TextStyle(
+              color: fg,
+              fontSize: 11,
+              fontWeight: widget.isSelected ? FontWeight.w600 : FontWeight.w500,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TemplateCard extends StatefulWidget {
+  final ProjectTemplate template;
+  final VoidCallback onTap;
+
+  const _TemplateCard({
+    required this.template,
+    required this.onTap,
+  });
+
+  @override
+  State<_TemplateCard> createState() => _TemplateCardState();
+}
+
+class _TemplateCardState extends State<_TemplateCard> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = widget.template;
+    final pipeColor = _pipelineColor(t.defaultPipeline);
+    final visibleTags = t.tags.take(4).toList();
+    final extraTags = t.tags.length - visibleTags.length;
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 140),
+        curve: Curves.easeOut,
+        decoration: BoxDecoration(
+          color: _hovered ? EmberTheme.surfaceHover : EmberTheme.surfaceCard,
+          borderRadius: BorderRadius.circular(EmberTheme.radiusLg),
+          border: Border.all(
+            color: _hovered
+                ? t.accentColor.withValues(alpha: 0.65)
+                : EmberTheme.borderMedium,
+          ),
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(EmberTheme.radiusLg),
+            hoverColor: Colors.transparent,
+            onTap: widget.onTap,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: t.accentColor.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(EmberTheme.radiusMd + 2),
+                          border: Border.all(color: t.accentColor.withValues(alpha: 0.28)),
+                        ),
+                        child: Icon(t.icon, color: t.accentColor, size: 21),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              t.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: EmberTheme.textPrimary,
+                                fontWeight: FontWeight.w600,
+                                fontSize: 14,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              t.subtitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: EmberTheme.textSecondary,
+                                fontSize: 11,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      EmberPillBadge(
+                        label: t.defaultPipeline.shortCode,
+                        color: pipeColor,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 11),
+                  Text(
+                    t.description,
+                    style: const TextStyle(
+                      color: EmberTheme.textSecondary,
+                      fontSize: 11.5,
+                      height: 1.4,
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 11),
+                  Wrap(
+                    spacing: 5,
+                    runSpacing: 5,
+                    children: [
+                      for (final tag in visibleTags)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: EmberTheme.surfaceInput,
+                            borderRadius: BorderRadius.circular(EmberTheme.radiusSm),
+                            border: Border.all(color: EmberTheme.borderSubtle),
+                          ),
+                          child: Text(
+                            tag,
+                            style: const TextStyle(
+                              color: EmberTheme.textMuted,
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      if (extraTags > 0)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: EmberTheme.surfaceInput,
+                            borderRadius: BorderRadius.circular(EmberTheme.radiusSm),
+                            border: Border.all(color: EmberTheme.borderSubtle),
+                          ),
+                          child: Text(
+                            '+$extraTags',
+                            style: EmberTheme.monoSmallStyle.copyWith(
+                              color: EmberTheme.textMuted,
+                              fontSize: 9.5,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const Spacer(),
+                  const Divider(color: EmberTheme.borderSubtle, height: 1),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${t.features.length} core features bundled',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: EmberTheme.mutedStyle.copyWith(fontSize: 10.5),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      SizedBox(
+                        height: 30,
+                        child: ElevatedButton.icon(
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: EmberTheme.accentEmber,
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 0),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(EmberTheme.radiusMd),
+                            ),
+                          ),
+                          onPressed: widget.onTap,
+                          icon: const Icon(Icons.play_arrow_rounded, size: 15),
+                          label: const Text(
+                            'Create Project',
+                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RecentProjectRow extends StatefulWidget {
+  final RecentProjectInfo item;
+  final bool isMissing;
+  final VoidCallback onTogglePin;
+  final VoidCallback onRemove;
+  final VoidCallback onOpen;
+
+  const _RecentProjectRow({
+    required this.item,
+    required this.isMissing,
+    required this.onTogglePin,
+    required this.onRemove,
+    required this.onOpen,
+  });
+
+  @override
+  State<_RecentProjectRow> createState() => _RecentProjectRowState();
+}
+
+class _RecentProjectRowState extends State<_RecentProjectRow> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final item = widget.item;
+    final pipeColor = _pipelineColor(item.renderPipeline);
+    final relativeTime = _formatRelativeTime(item.lastOpened);
+
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 120),
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        decoration: BoxDecoration(
+          color: _hovered ? EmberTheme.surfaceHover : EmberTheme.surfaceCard,
+          borderRadius: BorderRadius.circular(EmberTheme.radiusMd + 2),
+          border: Border.all(
+            color: _hovered
+                ? (widget.isMissing
+                    ? EmberTheme.accentAmber.withValues(alpha: 0.5)
+                    : EmberTheme.borderHighlight)
+                : EmberTheme.borderMedium,
+          ),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                color: pipeColor.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(EmberTheme.radiusMd),
+                border: Border.all(color: pipeColor.withValues(alpha: 0.3)),
+              ),
+              child: Center(
+                child: Text(
+                  item.renderPipeline.shortCode,
+                  style: EmberTheme.monoSmallStyle.copyWith(
+                    color: pipeColor,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 10.5,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        item.name,
+                        style: const TextStyle(
+                          color: EmberTheme.textPrimary,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 13.5,
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: EmberTheme.surfaceInput,
+                          borderRadius: BorderRadius.circular(EmberTheme.radiusSm),
+                          border: Border.all(color: EmberTheme.borderSubtle),
+                        ),
+                        child: Text(
+                          item.templateName,
+                          style: const TextStyle(color: EmberTheme.textSecondary, fontSize: 9.5),
+                        ),
+                      ),
+                      if (widget.isMissing)
+                        const EmberPillBadge(
+                          label: 'Folder missing',
+                          icon: Icons.folder_off_outlined,
+                          color: EmberTheme.accentAmber,
+                          mono: false,
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          item.path,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: EmberTheme.monoSmallStyle.copyWith(
+                            color: EmberTheme.textMuted,
+                            fontSize: 10.5,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (item.previewSnippet != null && item.previewSnippet!.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      item.previewSnippet!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: EmberTheme.textMuted, fontSize: 10),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.schedule_rounded, size: 12, color: EmberTheme.textMuted),
+                const SizedBox(width: 4),
+                Text(
+                  relativeTime,
+                  style: EmberTheme.monoSmallStyle.copyWith(
+                    color: EmberTheme.textSecondary,
+                    fontSize: 10,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(width: 10),
+            EmberIconButton(
+              icon: item.isPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
+              tooltip: item.isPinned ? 'Unpin project' : 'Pin project',
+              isActive: item.isPinned,
+              activeColor: EmberTheme.accentEmber,
+              onPressed: widget.onTogglePin,
+            ),
+            const SizedBox(width: 2),
+            EmberIconButton(
+              icon: Icons.close_rounded,
+              tooltip: 'Remove from recents',
+              onPressed: widget.onRemove,
+            ),
+            const SizedBox(width: 8),
+            SizedBox(
+              height: 30,
+              child: ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: widget.isMissing
+                      ? EmberTheme.surfaceElevated
+                      : EmberTheme.accentEmber,
+                  foregroundColor: widget.isMissing ? EmberTheme.textSecondary : Colors.white,
+                  elevation: 0,
+                  side: widget.isMissing
+                      ? const BorderSide(color: EmberTheme.borderMedium)
+                      : BorderSide.none,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 0),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(EmberTheme.radiusMd),
+                  ),
+                ),
+                onPressed: widget.onOpen,
+                child: Text(
+                  widget.isMissing ? 'Remove from list' : 'Open Project',
+                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ImportCard extends StatefulWidget {
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final Color accentColor;
+  final String buttonLabel;
+  final VoidCallback onTap;
+
+  const _ImportCard({
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.accentColor,
+    required this.buttonLabel,
+    required this.onTap,
+  });
+
+  @override
+  State<_ImportCard> createState() => _ImportCardState();
+}
+
+class _ImportCardState extends State<_ImportCard> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final isTeal = widget.accentColor == EmberTheme.accentFlame;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          padding: const EdgeInsets.all(22),
+          decoration: BoxDecoration(
+            color: _hovered ? EmberTheme.surfaceHover : EmberTheme.surfaceCard,
+            borderRadius: BorderRadius.circular(EmberTheme.radiusLg),
+            border: Border.all(
+              color: _hovered
+                  ? widget.accentColor.withValues(alpha: 0.6)
+                  : EmberTheme.borderMedium,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(11),
+                decoration: BoxDecoration(
+                  color: widget.accentColor.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(EmberTheme.radiusMd + 2),
+                  border: Border.all(color: widget.accentColor.withValues(alpha: 0.28)),
+                ),
+                child: Icon(widget.icon, color: widget.accentColor, size: 24),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                widget.title,
+                style: const TextStyle(
+                  color: EmberTheme.textPrimary,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                widget.subtitle,
+                style: const TextStyle(
+                  color: EmberTheme.textSecondary,
+                  fontSize: 12,
+                  height: 1.45,
+                ),
+              ),
+              const SizedBox(height: 22),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: isTeal ? EmberTheme.surfaceElevated : EmberTheme.accentEmber,
+                  foregroundColor: isTeal ? EmberTheme.textPrimary : Colors.white,
+                  elevation: 0,
+                  side: isTeal
+                      ? BorderSide(color: EmberTheme.accentFlame.withValues(alpha: 0.5))
+                      : BorderSide.none,
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(EmberTheme.radiusMd),
+                  ),
+                ),
+                onPressed: widget.onTap,
+                icon: Icon(
+                  Icons.arrow_forward_rounded,
+                  size: 15,
+                  color: isTeal ? EmberTheme.accentFlame : Colors.white,
+                ),
+                label: Text(
+                  widget.buttonLabel,
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -822,16 +1507,58 @@ class _NewProjectWizardDialogState extends State<_NewProjectWizardDialog> {
     super.dispose();
   }
 
+  InputDecoration _fieldDecoration() => InputDecoration(
+        filled: true,
+        fillColor: EmberTheme.surfaceInput,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(EmberTheme.radiusMd),
+          borderSide: const BorderSide(color: EmberTheme.borderSubtle),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(EmberTheme.radiusMd),
+          borderSide: const BorderSide(color: EmberTheme.accentEmber),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      backgroundColor: EmberTheme.panelBg,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      backgroundColor: EmberTheme.surfaceElevated,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(EmberTheme.radiusLg),
+        side: const BorderSide(color: EmberTheme.borderMedium),
+      ),
+      titlePadding: const EdgeInsets.fromLTRB(24, 20, 24, 12),
+      contentPadding: const EdgeInsets.fromLTRB(24, 4, 24, 16),
+      actionsPadding: const EdgeInsets.fromLTRB(24, 8, 24, 18),
       title: Row(
         children: [
-          Icon(_selectedTemplate.icon, color: _selectedTemplate.accentColor, size: 22),
+          Container(
+            width: 30,
+            height: 30,
+            decoration: BoxDecoration(
+              color: _selectedTemplate.accentColor.withValues(alpha: 0.16),
+              borderRadius: BorderRadius.circular(EmberTheme.radiusMd),
+              border: Border.all(color: _selectedTemplate.accentColor.withValues(alpha: 0.35)),
+            ),
+            child: Icon(_selectedTemplate.icon, color: _selectedTemplate.accentColor, size: 17),
+          ),
           const SizedBox(width: 10),
-          const Text('New Ember Project Wizard', style: TextStyle(color: Colors.white, fontSize: 16)),
+          const Expanded(
+            child: Text(
+              'New Ember Project Wizard',
+              style: TextStyle(
+                color: EmberTheme.textPrimary,
+                fontSize: 15.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          EmberPillBadge(
+            label: _selectedPipeline.shortCode,
+            color: _pipelineColor(_selectedPipeline),
+          ),
         ],
       ),
       content: SizedBox(
@@ -840,18 +1567,22 @@ class _NewProjectWizardDialogState extends State<_NewProjectWizardDialog> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Template Selector Carousel
-              const Text('Select Starter Template:', style: TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.bold)),
+              Text(
+                'SELECT STARTER TEMPLATE',
+                style: EmberTheme.labelStyle.copyWith(letterSpacing: 0.8),
+              ),
               const SizedBox(height: 8),
               SizedBox(
-                height: 90,
+                height: 88,
                 child: ListView.builder(
                   scrollDirection: Axis.horizontal,
                   itemCount: TemplateCatalog.templates.length,
                   itemBuilder: (ctx, idx) {
                     final t = TemplateCatalog.templates[idx];
                     final isSelected = t.type == _selectedTemplate.type;
-                    return InkWell(
+                    return _WizardTemplateTile(
+                      template: t,
+                      isSelected: isSelected,
                       onTap: () {
                         setState(() {
                           _selectedTemplate = t;
@@ -860,33 +1591,6 @@ class _NewProjectWizardDialogState extends State<_NewProjectWizardDialog> {
                           _nameController.text = 'My ${t.title}';
                         });
                       },
-                      child: Container(
-                        width: 135,
-                        margin: const EdgeInsets.only(right: 8),
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: isSelected ? t.accentColor.withAlpha(40) : EmberTheme.canvasBg,
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: isSelected ? t.accentColor : EmberTheme.borderMuted, width: isSelected ? 1.5 : 1),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Icon(t.icon, size: 18, color: isSelected ? t.accentColor : Colors.white60),
-                            const Spacer(),
-                            Text(
-                              t.title,
-                              style: TextStyle(
-                                color: isSelected ? Colors.white : Colors.white70,
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                              ),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ],
-                        ),
-                      ),
                     );
                   },
                 ),
@@ -894,53 +1598,47 @@ class _NewProjectWizardDialogState extends State<_NewProjectWizardDialog> {
 
               const SizedBox(height: 18),
 
-              // Project Name
-              const Text('Project Name', style: TextStyle(color: Colors.white70, fontSize: 11)),
+              const Text('Project Name', style: EmberTheme.labelStyle),
               const SizedBox(height: 6),
               TextField(
                 controller: _nameController,
-                style: const TextStyle(color: Colors.white, fontSize: 13),
-                decoration: InputDecoration(
-                  filled: true,
-                  fillColor: EmberTheme.canvasBg,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(4), borderSide: BorderSide.none),
-                ),
+                style: const TextStyle(color: EmberTheme.textPrimary, fontSize: 13),
+                decoration: _fieldDecoration(),
               ),
 
               const SizedBox(height: 14),
 
-              // Author
-              const Text('Author', style: TextStyle(color: Colors.white70, fontSize: 11)),
+              const Text('Author', style: EmberTheme.labelStyle),
               const SizedBox(height: 6),
               TextField(
                 controller: _authorController,
-                style: const TextStyle(color: Colors.white, fontSize: 13),
-                decoration: InputDecoration(
-                  filled: true,
-                  fillColor: EmberTheme.canvasBg,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(4), borderSide: BorderSide.none),
-                ),
+                style: const TextStyle(color: EmberTheme.textPrimary, fontSize: 13),
+                decoration: _fieldDecoration(),
               ),
 
               const SizedBox(height: 14),
 
-              // Render Pipeline Mode
-              const Text('Render Pipeline Mode', style: TextStyle(color: Colors.white70, fontSize: 11)),
+              const Text('Render Pipeline Mode', style: EmberTheme.labelStyle),
               const SizedBox(height: 6),
               Container(
+                height: 38,
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 decoration: BoxDecoration(
-                  color: EmberTheme.canvasBg,
-                  borderRadius: BorderRadius.circular(4),
+                  color: EmberTheme.surfaceInput,
+                  borderRadius: BorderRadius.circular(EmberTheme.radiusMd),
+                  border: Border.all(color: EmberTheme.borderSubtle),
                 ),
                 child: DropdownButtonHideUnderline(
                   child: DropdownButton<RenderPipelineMode>(
                     value: _selectedPipeline,
-                    dropdownColor: EmberTheme.panelBg,
+                    dropdownColor: EmberTheme.surfaceElevated,
                     isExpanded: true,
-                    style: const TextStyle(color: Colors.white, fontSize: 12),
+                    icon: const Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      size: 16,
+                      color: EmberTheme.textMuted,
+                    ),
+                    style: const TextStyle(color: EmberTheme.textPrimary, fontSize: 12.5),
                     items: RenderPipelineMode.values.map((p) {
                       return DropdownMenuItem(
                         value: p,
@@ -956,8 +1654,7 @@ class _NewProjectWizardDialogState extends State<_NewProjectWizardDialog> {
 
               const SizedBox(height: 14),
 
-              // Which way phones and tablets show the game
-              const Text('Screen on phones and tablets', style: TextStyle(color: Colors.white70, fontSize: 11)),
+              const Text('Screen on phones and tablets', style: EmberTheme.labelStyle),
               const SizedBox(height: 6),
               SegmentedButton<GameOrientation>(
                 key: const ValueKey('wizard-orientation'),
@@ -966,20 +1663,25 @@ class _NewProjectWizardDialogState extends State<_NewProjectWizardDialog> {
                     ButtonSegment(
                       value: o,
                       label: Text(o.label, style: const TextStyle(fontSize: 12)),
-                      icon: Icon(switch (o) {
-                        GameOrientation.landscape => Icons.stay_current_landscape_rounded,
-                        GameOrientation.portrait => Icons.stay_current_portrait_rounded,
-                        GameOrientation.auto => Icons.screen_rotation_rounded,
-                      }, size: 16),
+                      icon: Icon(
+                        switch (o) {
+                          GameOrientation.landscape => Icons.stay_current_landscape_rounded,
+                          GameOrientation.portrait => Icons.stay_current_portrait_rounded,
+                          GameOrientation.auto => Icons.screen_rotation_rounded,
+                        },
+                        size: 15,
+                      ),
                     ),
                 ],
                 selected: {_orientation},
                 showSelectedIcon: false,
                 onSelectionChanged: (v) => setState(() => _orientation = v.first),
               ),
-              const SizedBox(height: 4),
-              Text('${_orientation.help}. On-screen controls: ${ProjectTemplate.touchLayoutFor(_selectedTemplate.type).summary}. Both can be changed later in Project Settings.',
-                  style: const TextStyle(color: Colors.white38, fontSize: 10.5)),
+              const SizedBox(height: 6),
+              Text(
+                '${_orientation.help}. On-screen controls: ${ProjectTemplate.touchLayoutFor(_selectedTemplate.type).summary}. Both can be changed later in Project Settings.',
+                style: const TextStyle(color: EmberTheme.textMuted, fontSize: 10.5, height: 1.4),
+              ),
             ],
           ),
         ),
@@ -987,12 +1689,14 @@ class _NewProjectWizardDialogState extends State<_NewProjectWizardDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel', style: TextStyle(color: Colors.white60)),
+          child: const Text('Cancel', style: TextStyle(color: EmberTheme.textSecondary)),
         ),
         ElevatedButton.icon(
           style: ElevatedButton.styleFrom(
-            backgroundColor: _selectedTemplate.accentColor,
+            backgroundColor: EmberTheme.accentEmber,
             foregroundColor: Colors.white,
+            elevation: 0,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
           ),
           onPressed: () {
             final proj = _selectedTemplate.createProject(
@@ -1004,10 +1708,96 @@ class _NewProjectWizardDialogState extends State<_NewProjectWizardDialog> {
             Navigator.of(context).pop();
             widget.onCreate(proj);
           },
-          icon: const Icon(Icons.rocket_launch_rounded, size: 16),
+          icon: const Icon(Icons.rocket_launch_rounded, size: 15),
           label: const Text('Create & Launch Editor'),
         ),
       ],
+    );
+  }
+}
+
+class _WizardTemplateTile extends StatefulWidget {
+  final ProjectTemplate template;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  const _WizardTemplateTile({
+    required this.template,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  @override
+  State<_WizardTemplateTile> createState() => _WizardTemplateTileState();
+}
+
+class _WizardTemplateTileState extends State<_WizardTemplateTile> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = widget.template;
+    final bg = widget.isSelected
+        ? t.accentColor.withValues(alpha: 0.16)
+        : (_hovered ? EmberTheme.surfaceHover : EmberTheme.surfaceInput);
+    final borderColor = widget.isSelected
+        ? t.accentColor
+        : (_hovered ? EmberTheme.borderHighlight : EmberTheme.borderSubtle);
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 110),
+          width: 136,
+          margin: const EdgeInsets.only(right: 8),
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(EmberTheme.radiusMd),
+            border: Border.all(
+              color: borderColor,
+              width: widget.isSelected ? 1.5 : 1,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    t.icon,
+                    size: 16,
+                    color: widget.isSelected ? t.accentColor : EmberTheme.textSecondary,
+                  ),
+                  const Spacer(),
+                  Text(
+                    t.defaultPipeline.shortCode,
+                    style: EmberTheme.monoSmallStyle.copyWith(
+                      fontSize: 9,
+                      color: widget.isSelected ? t.accentColor : EmberTheme.textMuted,
+                    ),
+                  ),
+                ],
+              ),
+              const Spacer(),
+              Text(
+                t.title,
+                style: TextStyle(
+                  color: widget.isSelected ? EmberTheme.textPrimary : EmberTheme.textSecondary,
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w600,
+                ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
