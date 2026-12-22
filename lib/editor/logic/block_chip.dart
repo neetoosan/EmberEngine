@@ -228,6 +228,24 @@ class BlockChip extends StatelessWidget {
       case SlotType.entityFilter:
         final v = await showDialog<Object?>(context: context, builder: (_) => _FilterDialog(initial: current));
         if (v != null) _set(slot, v);
+      case SlotType.target:
+        final kind = await _menu(context, const [
+          ('The nearest thing tagged…', 'nearest'),
+          ('The object named…', 'name'),
+          ('The mouse or finger', 'pointer'),
+        ]);
+        if (kind == null || !context.mounted) return;
+        if (kind == 'pointer') {
+          _set(slot, {'kind': 'pointer'});
+          return;
+        }
+        // Tag or name: typed, or picked from the scene's tags or objects.
+        final key = kind == 'name' ? 'name' : 'tag';
+        final was = current is Map && current['kind'] == kind ? '${current[key] ?? ''}' : '';
+        final v = await _textDialog(context, slot, was, (t) => t.trim().isEmpty ? (null, kind == 'name' ? 'Type a name.' : 'Type a tag.') : (t.trim(), null),
+            title: kind == 'name' ? 'The object named…' : 'The nearest thing tagged…',
+            suggestions: _suggestions(kind == 'name' ? SlotType.entityName : SlotType.tag));
+        if (v != null) _set(slot, {'kind': kind, key: v});
       case SlotType.number:
         final v = await _textDialog(context, slot, current is num ? '$current' : '', (t) {
           final n = num.tryParse(t.trim());
@@ -343,11 +361,12 @@ class BlockChip extends StatelessWidget {
     List<String> suggestions = const [],
     List<(String, Object)> picks = const [],
     bool textWithValues = false,
+    String? title,
   }) =>
       showDialog<Object?>(
         context: context,
         builder: (_) => _SlotTextDialog(
-          title: slotLabel(slot),
+          title: title ?? slotLabel(slot),
           initial: initial,
           parse: parse,
           multiline: multiline,

@@ -579,6 +579,9 @@ class _EntityHost extends HostType {
         });
       case 'overlaps':
         return _fn(name, (a) => Combat.bodyOf(e).overlaps(Combat.bodyOf(_entity(a[0], 'other'))));
+      case 'isAbove':
+        // The middle of its box is higher than the top of the other's (y grows down).
+        return _fn(name, (a) => Combat.bodyOf(e).center.dy < Combat.bodyOf(_entity(a.isEmpty ? null : a[0], 'other')).top);
       case 'hp':
         return e.getComponent<HealthComponent>()?.health ?? 0;
       case 'maxHp':
@@ -1110,6 +1113,8 @@ class _ComponentHost extends HostType {
         (c, n) => _fn(n, (a) => (c as CharacterController2DComponent).hasGroundAt(_num(a, 0, 'x'), _num(a, 1, 'y'))), null),
     'hazardAt': ((c) => c is CharacterController2DComponent,
         (c, n) => _fn(n, (a) => (c as CharacterController2DComponent).hasHazardAt(_num(a, 0, 'x'), _num(a, 1, 'y'))), null),
+    'blockedAhead': ((c) => c is CharacterController2DComponent,
+        (c, n) => _fn(n, (a) => (c as CharacterController2DComponent).blockedAhead(_num(a, 0, 'direction') < 0 ? -1 : 1)), null),
     // Transform
     'position': ((c) => c is Transform2DComponent, (c, _) => (c as Transform2DComponent).position.clone(),
         (c, v) => (c as Transform2DComponent).position = _vec(v, 'position')),
@@ -2104,6 +2109,7 @@ void _registerDocs() {
     ('directionTo(other)', 'Unit vector pointing at another entity or point (Vec3 in 3D).'),
     ('moveToward(target, maxDistance)', 'Steps toward a point; returns true when arrived.'),
     ('overlaps(other)', 'true if the hitboxes touch.'),
+    ('isAbove(other)', '2D: true if the middle of its hitbox is higher than the top of the other\'s, like a player landing on an enemy.'),
     ('clicked', '2D: true on the frame the mouse or a finger goes down on it (its box, not the hitbox). Something drawn on top that also checks clicked takes the click.'),
     ('onScreen', '2D: true while any of its box is in the Camera 2D view (always true without a Camera 2D).'),
     ('offScreen(side)', '2D: true when all of its box is past that edge of the Camera 2D view: "left", "right", "top", "bottom" or "any".'),
@@ -2174,6 +2180,7 @@ void _registerDocs() {
     ('room', 'Camera 2D: the Camera Room entity the followed entity is in (or null). snapToTarget() jumps straight to the followed entity.'),
     ('groundAt(x, y)', 'Platformer: is there floor at this point? (turn around at ledges)'),
     ('hazardAt(x, y)', 'Platformer: is there a hazard tile at this point?'),
+    ('blockedAhead(direction)', 'Platformer: should a walker going this way (-1 left, 1 right) turn around? A wall it hit, or a ledge or hazard tile just ahead (never in mid-air).'),
   ]);
   ScriptApi._add('Vec2', 'Vec2', [
     ('x', 'Horizontal part.'),

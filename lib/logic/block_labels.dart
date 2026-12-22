@@ -23,6 +23,20 @@ String touchFilterLabel(Object? filter) {
   };
 }
 
+/// What an enemy follows: the nearest thing tagged player, the object named
+/// Hero, the mouse or finger.
+String targetLabel(Object? target) {
+  final t = target is Map ? target : const {};
+  return switch (t['kind']) {
+    'nearest' => 'the nearest thing tagged ${_orDots(t['tag'])}',
+    'name' => 'the object named ${_orDots(t['name'])}',
+    'pointer' => 'the mouse or finger',
+    _ => '…',
+  };
+}
+
+String _orDots(Object? s) => s is String && s.trim().isNotEmpty ? s : '…';
+
 /// The word shown after [value] in [s], if it has one: "second" for 1,
 /// "seconds" otherwise.
 String? unitOf(SlotDef s, Object? value) {
@@ -38,6 +52,7 @@ String slotText(SlotDef slot, Object? value, {bool comment = false, BlockCatalog
   final v = value ?? slot.defaultValue;
   if (slot.type == SlotType.choice || slot.type == SlotType.who) return choiceLabel(slot, v);
   if (slot.type == SlotType.entityFilter) return touchFilterLabel(v);
+  if (slot.type == SlotType.target) return targetLabel(v);
   if (comment && slot.type == SlotType.stateOption) return '"${v ?? ''}"';
   return switch (v) {
     final Map m when m['game'] != null => '${m['game']}',

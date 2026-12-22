@@ -40,6 +40,11 @@ enum SlotType {
   /// `self` or `other`.
   who,
 
+  /// What an enemy follows: `{'kind': 'nearest', 'tag': t}` (the nearest
+  /// object tagged t), `{'kind': 'name', 'name': n}` or `{'kind': 'pointer'}`
+  /// (the mouse or finger).
+  target,
+
   /// One of [SlotDef.choices], written into the code as is.
   choice,
   expression,
@@ -133,6 +138,14 @@ class BlockDef {
   /// tray before the signature.
   final String? doc;
 
+  /// Uses the thing it touched (`other`), so it only works in "When it
+  /// touches" rows.
+  final bool needsOther;
+
+  /// The code used instead of [code] when the block's `target` slot is the
+  /// mouse or finger.
+  final String? pointerCode;
+
   const BlockDef({
     required this.id,
     required this.kind,
@@ -152,6 +165,8 @@ class BlockDef {
     this.trayText,
     this.searchWords = const [],
     this.doc,
+    this.needsOther = false,
+    this.pointerCode,
   });
 
   SlotDef? slot(String name) {
@@ -206,6 +221,19 @@ const Map<String, String> _offScreenCode = {
 /// A speed: "1 pixel a second", "120 pixels a second".
 const _speed = SlotDef('speed', SlotType.expression, defaultValue: 100, label: 'speed', unit: 'pixels a second', unitOne: 'pixel a second');
 const _seconds = SlotDef('seconds', SlotType.number, defaultValue: 1, label: 'seconds', unit: 'seconds', unitOne: 'second');
+
+/// What an enemy follows, looks at or measures to.
+const _target = SlotDef('target', SlotType.target, defaultValue: {'kind': 'nearest', 'tag': 'player'}, label: 'who');
+
+/// Chase and flee speed.
+const _enemySpeed = SlotDef('speed', SlotType.expression, defaultValue: 80, label: 'speed', unit: 'pixels a second', unitOne: 'pixel a second');
+
+/// The way a sprite's picture faces (the slimes face left).
+const _artFaces = SlotDef('art', SlotType.choice,
+    defaultValue: 'right', label: 'direction', pick: 'the way its picture faces', choiceLabels: {'right': 'right', 'left': 'left'});
+
+/// "Bounce the thing it touched up" by default.
+const _whoOther = SlotDef('who', SlotType.who, defaultValue: 'other', label: 'who', choiceLabels: _whoLabels);
 
 /// The off-screen blocks: they need a Camera 2D in the scene.
 const Set<String> offScreenBlocks = {'event.leaves', 'cond.offScreen'};
@@ -329,6 +357,20 @@ const List<BlockDef> _friendly = [
   BlockDef(
       id: 'cond.walking', kind: BlockKind.condition, category: 'Conditions', icon: '🚶', label: 'It is walking',
       code: '(self.has("mover") && self.mover.moving)', requires: ['TopDownController2DComponent'], searchWords: ['moving']),
+  // Nothing tagged (or named) that way: far away, so the row doesn't run.
+  BlockDef(
+      id: 'cond.near', kind: BlockKind.condition, category: 'Conditions', icon: '◎', label: '{target} is within {distance}',
+      code: '({target}?.distanceTo(self) ?? 99999) <= {distance}',
+      pointerCode: 'self.distanceTo({target}) <= {distance}',
+      slots: [_target, SlotDef('distance', SlotType.expression, defaultValue: 150, label: 'distance', unit: 'pixels', unitOne: 'pixel')],
+      twoDOnly: true,
+      help: 'Measured between the middles of their hitboxes.',
+      searchWords: ['near', 'close', 'distance', 'range', 'nearby', 'sees', 'enemy', 'AI']),
+  BlockDef(
+      id: 'cond.above', kind: BlockKind.condition, category: 'Conditions', icon: '⤓', label: 'The thing it touched is above this',
+      code: 'other.isAbove(self)', needsOther: true, twoDOnly: true,
+      help: 'For "When it touches" rows: true when the middle of the thing it touched is higher than the top of this, like a player landing on an enemy.',
+      searchWords: ['jump on', 'stomp', 'from above', 'on top', 'landed', 'squash', 'enemy']),
 
   // --- Actions: values
   BlockDef(
@@ -493,9 +535,77 @@ const List<BlockDef> _friendly = [
       slots: [SlotDef('x', SlotType.expression, defaultValue: 100, label: 'pixels'), SlotDef('y', SlotType.expression, defaultValue: 0, label: 'pixels')],
       needsDt: true, searchWords: ['velocity', 'speed']),
   BlockDef(
-      id: 'act.faceRun', kind: BlockKind.action, category: 'Movement', icon: '⇆', label: "Face the way it's running",
-      code: 'if (self.has("controller") && self.has("sprite") && self.controller.velocity.x.abs() > 1) self.sprite.flipX = self.controller.velocity.x < 0;',
-      requires: ['CharacterController2DComponent', 'FlameSpriteComponent'], searchWords: ['flip', 'turn']),
+      id: 'act.faceRun', kind: BlockKind.action, category: 'Movement', icon: '⇆', label: "Face the way it's running (art faces {art})",
+      code: '',
+      variantSlot: 'art',
+      variants: {
+        'right': 'if (self.has("controller") && self.has("sprite") && self.controller.velocity.x.abs() > 1) self.sprite.flipX = self.controller.velocity.x < 0;',
+        'left': 'if (self.has("controller") && self.has("sprite") && self.controller.velocity.x.abs() > 1) self.sprite.flipX = self.controller.velocity.x > 0;',
+      },
+      slots: [_artFaces],
+      requires: ['CharacterController2DComponent', 'FlameSpriteComponent'],
+      help: 'Pick the way its picture faces: the slimes face left.',
+      searchWords: ['flip', 'turn', 'mirror']),
+
+  // --- Actions: enemies (and followers). Each target is looked up once in a
+  // temporary named after the block ('_t_b7'), so values can't clash with it.
+  // 'Walk toward' and 'Walk back and forth' only give the Platformer
+  // Controller its input, like 'Run and jump': the generator moves it once
+  // per frame after all rows (rows_generator.dart).
+  BlockDef(
+      id: 'act.chase', kind: BlockKind.action, category: 'Movement', icon: '➶', label: 'Move toward {target} at {speed}',
+      code: 'var _t_{#id} = {target};\nif (_t_{#id} != null) self.moveToward(_t_{#id}, {speed} * dt);',
+      slots: [_target, _enemySpeed],
+      needsDt: true, twoDOnly: true,
+      help: "Flies straight at it, through walls and without gravity: for flyers, top-down games and shooters. Stops when it gets there.\n"
+          "On a Platformer Controller, use 'Walk toward'.",
+      searchWords: ['follow', 'chase', 'seek', 'hunt', 'home in', 'enemy', 'AI', 'fly']),
+  BlockDef(
+      id: 'act.flee', kind: BlockKind.action, category: 'Movement', icon: '➷', label: 'Move away from {target} at {speed}',
+      code: 'var _t_{#id} = {target};\n'
+          'if (_t_{#id} != null) {\n'
+          '  var _away_{#id} = self.directionTo(_t_{#id}) * -1;\n'
+          '  self.x += _away_{#id}.x * {speed} * dt;\n'
+          '  self.y += _away_{#id}.y * {speed} * dt;\n'
+          '}',
+      slots: [_target, _enemySpeed],
+      needsDt: true, twoDOnly: true,
+      help: 'Runs straight away from it, through walls and without gravity.',
+      searchWords: ['flee', 'run away', 'escape', 'avoid', 'scared', 'enemy', 'AI']),
+  BlockDef(
+      id: 'act.walkToward', kind: BlockKind.action, category: 'Movement', icon: '🚶', label: 'Walk toward {target}',
+      code: 'var _t_{#id} = {target};\nif (_t_{#id} != null && abs(_t_{#id}.x - self.x) > 4) _ctlRun = sign(_t_{#id}.x - self.x);',
+      slots: [_target],
+      requires: ['CharacterController2DComponent'], twoDOnly: true,
+      help: "Walks left or right toward it on the Platformer Controller, so it falls and stops at walls. Put it in an Always row.\n"
+          "Speed is set in the controller's Inspector card.",
+      searchWords: ['follow', 'chase', 'enemy', 'AI', 'platformer']),
+  BlockDef(
+      id: 'act.patrol', kind: BlockKind.action, category: 'Movement', icon: '↔', label: 'Walk back and forth, turning at walls and edges',
+      code: '_ctlRun = _patrolDir;\n_patrolOn = true;',
+      requires: ['CharacterController2DComponent'], twoDOnly: true,
+      help: "Walks on the Platformer Controller, starting to the left. It turns around at walls, at ledges and in front of spikes.\n"
+          "Put it in an Always row. Speed is set in the controller's Inspector card.",
+      searchWords: ['patrol', 'pace', 'walker', 'turn around', 'ledge', 'enemy', 'AI', 'platformer']),
+  BlockDef(
+      id: 'act.faceToward', kind: BlockKind.action, category: 'Movement', icon: '👀', label: 'Face toward {target} (art faces {art})',
+      code: '',
+      variantSlot: 'art',
+      variants: {
+        'right': 'var _t_{#id} = {target};\nif (_t_{#id} != null && self.has("sprite")) self.sprite.flipX = _t_{#id}.x < self.x;',
+        'left': 'var _t_{#id} = {target};\nif (_t_{#id} != null && self.has("sprite")) self.sprite.flipX = _t_{#id}.x > self.x;',
+      },
+      slots: [_target, _artFaces],
+      requires: ['FlameSpriteComponent'], twoDOnly: true,
+      help: 'Turns its picture left or right to look at it. Pick the way its picture faces.',
+      searchWords: ['look at', 'flip', 'turn', 'watch', 'enemy', 'AI']),
+  BlockDef(
+      id: 'act.bounce', kind: BlockKind.action, category: 'Movement', icon: '⤊', label: 'Bounce {who} up',
+      code: 'if ({who}.has("controller")) {who}.controller.bounce();',
+      slots: [_whoOther],
+      twoDOnly: true,
+      help: "Throws it up as high as it jumps. Only something with a Platformer Controller bounces.",
+      searchWords: ['jump on', 'stomp', 'spring', 'trampoline', 'launch', 'enemy']),
 
   // --- Actions: look and sound
   BlockDef(

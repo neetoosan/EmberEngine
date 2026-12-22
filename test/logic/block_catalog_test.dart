@@ -16,6 +16,7 @@ String renderDefault(SlotDef s) {
   // State blocks are filled when dropped: a State value and one of its states.
   if (s.type == SlotType.stateValue) return 'Game.data.state';
   if (s.type == SlotType.stateOption) return '"ready"';
+  if (s.type == SlotType.target) return 'findNearest("player")';
   if (v is num || v is bool) return '$v';
   if (v is Map) {
     if (v.containsKey('text')) return jsonEncode(v['text']);
@@ -27,14 +28,14 @@ String renderDefault(SlotDef s) {
   return jsonEncode('$v');
 }
 
-/// [b]'s code with default slot values ([variant]: that variant's code).
-String render(BlockDef b, [String? variant]) => (variant == null ? b.code : b.variants![variant]!).replaceAllMapped(RegExp(r'\{(\w+)\}'), (m) {
+/// [b]'s code with default slot values ([variant]: that variant's code), as block b1.
+String render(BlockDef b, [String? variant]) => (variant == null ? b.code : b.variants![variant]!).replaceAll('{#id}', 'b1').replaceAllMapped(RegExp(r'\{(\w+)\}'), (m) {
       final slot = b.slots.firstWhere((s) => s.name == m[1]);
       return renderDefault(slot);
     });
 
 /// What generated scripts declare for player controls.
-const controlsState = 'var _ctlRun = 0;\nvar _ctlJumpHeld = false;\nvar _ctlJumpPressed = false;\nvar _ctlWalk = vec(0, 0);\n';
+const controlsState = 'var _ctlRun = 0;\nvar _ctlJumpHeld = false;\nvar _ctlJumpPressed = false;\nvar _ctlWalk = vec(0, 0);\nvar _patrolDir = -1;\nvar _patrolOn = false;\n';
 
 String wrapForCheck(BlockDef b, [String? variant]) {
   final code = render(b, variant);
@@ -60,7 +61,7 @@ void main() {
 
   test('variant blocks: the variant slot is a choice slot with the variants as its choices, default included', () {
     final variantBlocks = BlockCatalog.instance.friendly.where((b) => b.variants != null).map((b) => b.id).toSet();
-    expect(variantBlocks, {'act.platformControls', 'act.moveWithKeys', 'act.dirMove', 'cond.stateIs', 'cond.offScreen'});
+    expect(variantBlocks, {'act.platformControls', 'act.moveWithKeys', 'act.dirMove', 'cond.stateIs', 'cond.offScreen', 'act.faceRun', 'act.faceToward'});
     for (final id in variantBlocks) {
       final b = BlockCatalog.instance.byId(id)!;
       final slot = b.slot(b.variantSlot!)!;
@@ -82,6 +83,12 @@ void main() {
       'act.setPos',
       'act.move',
       'act.faceRun',
+      'act.chase',
+      'act.flee',
+      'act.walkToward',
+      'act.patrol',
+      'act.faceToward',
+      'act.bounce',
     ]);
     expect(BlockCatalog.instance.byId('event.frame')!.label, 'Always');
     expect(BlockCatalog.instance.byId('event.jumps')!.category, 'Events');

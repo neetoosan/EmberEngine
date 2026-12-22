@@ -42,7 +42,7 @@ class SlotRenderError implements Exception {
 }
 
 /// Names the generator declares itself (player controls), so values can't use them.
-const Set<String> rowsGeneratedNames = {'_ctlRun', '_ctlJumpHeld', '_ctlJumpPressed', '_ctlWalk', '_ctlJumped'};
+const Set<String> rowsGeneratedNames = {'_ctlRun', '_ctlJumpHeld', '_ctlJumpPressed', '_ctlWalk', '_ctlJumped', '_patrolDir', '_patrolOn'};
 
 /// For a block from a newer Ember (its id isn't in the catalog).
 String newerBlockMessage(String blockId) => 'This block comes from a newer Ember ("$blockId"). Update Ember or remove it.';
@@ -60,8 +60,26 @@ String _wrongBlock(String blockId, BlockCatalog catalog) =>
 
 const _damagedText = 'This text is damaged. Type it again.';
 
+const _otherOnly = '"The thing it touched" only works in rows that start with "When it touches".';
+
 const _platformControls = 'act.platformControls';
 const _topDownControls = 'act.topDownControls';
+const _patrol = 'act.patrol';
+const _walkToward = 'act.walkToward';
+
+/// Blocks that give the Platformer Controller its input, and how a problem
+/// message names them. Each works in Always rows only.
+const _platformInput = {_platformControls: 'Run and jump', _patrol: 'Walk back and forth', _walkToward: 'Walk toward'};
+
+/// Every controls block: one kind (platformer or top-down) per logic.
+const _controlNames = {..._platformInput, _topDownControls: 'Walk with the arrow keys'};
+
+/// After the Platformer Controller moved: "Walk back and forth" turns around
+/// at a wall, a ledge or a hazard ahead (only on frames its row ran).
+const _patrolTurn = [
+  'if (_patrolOn && self.controller.blockedAhead(_patrolDir)) _patrolDir = -_patrolDir;',
+  '_patrolOn = false;',
+];
 
 /// After the rows: the controller moves every frame, whether or not a row
 /// gave it input, so gravity and slowing down keep working.
@@ -207,13 +225,25 @@ String renderSlot(
       return emberString(v);
     case SlotType.who:
       if (v == 'other') {
-        if (!hasOther) throw const SlotRenderError('"The thing it touched" only works in rows that start with "When it touches".');
+        if (!hasOther) throw const SlotRenderError(_otherOnly);
         return 'other';
       }
       return 'self';
     case SlotType.choice:
       if (!slot.choices.contains(v)) throw SlotRenderError(_oneOf(slot, slot.choices));
       return '$v';
+    case SlotType.target:
+      final t = v is Map ? v : const {};
+      String named(Object? s) {
+        if (s is! String || s.trim().isEmpty) throw const SlotRenderError('Pick what to follow.');
+        return emberString(s);
+      }
+      return switch (t['kind']) {
+        'nearest' => 'findNearest(${named(t['tag'])})',
+        'name' => 'find(${named(t['name'])})',
+        'pointer' => 'Input.mouse',
+        _ => throw const SlotRenderError('Pick what to follow.'),
+      };
     case SlotType.entityFilter:
       if (!hasOther) throw const SlotRenderError('This only works as the "When it touches" block.');
       final kind = v is Map ? v['kind'] : null, what = v is Map ? '${v['value'] ?? ''}' : '';
@@ -273,6 +303,8 @@ String _formula(String f) {
 String _operand(String formula) =>
     RegExp(r'^-?(\d+(\.\d+)?([eE][+-]?\d+)?|[A-Za-z_]\w*(\.[A-Za-z_]\w*)*)$').hasMatch(formula) ? formula : '($formula)';
 
+/// [def]'s code with [use]'s slot values. `{#id}` is the block's id, for
+/// temporaries of its own (`_t_b7`): block ids are plain words.
 String _fill(BlockDef def, BlockUse use, String Function(SlotDef, Object?) render) {
   var code = def.code;
   final variants = def.variants;
@@ -282,7 +314,12 @@ String _fill(BlockDef def, BlockUse use, String Function(SlotDef, Object?) rende
     if (chosen == null) throw SlotRenderError(slot == null ? 'This block is damaged.' : _oneOf(slot, variants.keys));
     code = chosen;
   }
-  return code.replaceAllMapped(RegExp(r'\{(\w+)\}'), (m) {
+  final pointerCode = def.pointerCode, target = def.slot('target');
+  if (pointerCode != null && target != null) {
+    final t = use.args['target'] ?? target.defaultValue;
+    if (t is Map && t['kind'] == 'pointer') code = pointerCode;
+  }
+  return code.replaceAll('{#id}', use.id).replaceAllMapped(RegExp(r'\{(\w+)\}'), (m) {
     final slot = def.slot(m[1]!);
     if (slot == null) return m[0]!;
     return render(slot, use.args[slot.name]);
@@ -330,15 +367,20 @@ GeneratedScript generateRows(RowsDoc doc, {required String logicName, bool trace
   final jumpRows = <_Line>[];
 
   /// The controls this logic uses: the first controls block in an Always
-  /// row. A logic has one kind; the other kind is a problem. Rows that are
-  /// turned off count too: no input, but gravity keeps working.
+  /// row ('Run and jump', 'Walk back and forth' and 'Walk toward' are the
+  /// platformer kind). A logic has one kind; the other kind is a problem.
+  /// Rows that are turned off count too: no input, but gravity keeps working.
   String? controls;
+  var patrols = false;
   for (final row in doc.rows) {
     if (row.event.blockId != 'event.frame') continue;
     for (final a in [...row.actions, ...row.otherwise]) {
-      if (a.blockId == _platformControls || a.blockId == _topDownControls) controls ??= a.blockId;
+      if (_controlNames.containsKey(a.blockId)) controls ??= a.blockId;
+      if (a.blockId == _patrol) patrols = true;
     }
   }
+  final platform = _platformInput.containsKey(controls);
+  bool sameKind(String id) => _platformInput.containsKey(id) == platform;
 
   /// State blocks: the value is a State value and each state is one of its
   /// states. Throws [SlotRenderError] otherwise.
@@ -405,7 +447,7 @@ GeneratedScript generateRows(RowsDoc doc, {required String logicName, bool trace
       problems.add(GenerationProblem(row.event.id, _wrongBlock(row.event.blockId, cat)));
       continue;
     }
-    if (event.id == 'event.jumps' && controls != _platformControls) {
+    if (event.id == 'event.jumps' && !platform) {
       problems.add(GenerationProblem(row.event.id, "Add 'Run and jump' to this logic first."));
       continue;
     }
@@ -438,6 +480,11 @@ GeneratedScript generateRows(RowsDoc doc, {required String logicName, bool trace
         conditions.add('false');
         continue;
       }
+      if (def.needsOther && !hasOther) {
+        problems.add(GenerationProblem(c.id, _otherOnly));
+        conditions.add('false');
+        continue;
+      }
       try {
         conditions.add(render(def, c, hasOther: hasOther));
       } on SlotRenderError catch (e) {
@@ -464,17 +511,17 @@ GeneratedScript generateRows(RowsDoc doc, {required String logicName, bool trace
           problems.add(GenerationProblem(a.id, 'Put this in an Always row, or a key or click row.'));
           continue;
         }
-        if (def.id == _platformControls || def.id == _topDownControls) {
+        if (def.needsOther && !hasOther) {
+          problems.add(GenerationProblem(a.id, _otherOnly));
+          continue;
+        }
+        if (_controlNames.containsKey(def.id)) {
           if (event.id != 'event.frame') {
             problems.add(GenerationProblem(a.id, 'Put this in an Always row.'));
             continue;
           }
-          if (def.id != controls) {
-            problems.add(GenerationProblem(
-                a.id,
-                controls == _platformControls
-                    ? "This logic already has 'Run and jump'. A logic uses one kind of controls."
-                    : "This logic already has 'Walk with the arrow keys'. A logic uses one kind of controls."));
+          if (!sameKind(def.id)) {
+            problems.add(GenerationProblem(a.id, "This logic already has '${_controlNames[controls]}'. A logic uses one kind of controls."));
             continue;
           }
         }
@@ -618,11 +665,19 @@ GeneratedScript generateRows(RowsDoc doc, {required String logicName, bool trace
   // Player controls: their state, then one move per frame after all rows,
   // then the "When it jumps" rows (they need to know if it jumped).
   if (controls != null) {
-    final platform = controls == _platformControls;
-    state.insertAll(0, platform ? const ['var _ctlRun = 0;', 'var _ctlJumpHeld = false;', 'var _ctlJumpPressed = false;'] : const ['var _ctlWalk = vec(0, 0);']);
+    final patrol = platform && patrols;
+    state.insertAll(0, [
+      ...platform ? const ['var _ctlRun = 0;', 'var _ctlJumpHeld = false;', 'var _ctlJumpPressed = false;'] : const ['var _ctlWalk = vec(0, 0);'],
+      if (patrol) ...const ['var _patrolDir = -1;', 'var _patrolOn = false;'],
+    ]);
+    final move = [
+      ...platform ? _platformMove : _topDownMove,
+    ];
+    // The patrol turns right after the move, where its wall and ledge are known.
+    if (patrol) move.insertAll(2, _patrolTurn);
     final lines = groups.putIfAbsent('onUpdate(dt)', () => []);
     if (lines.isNotEmpty) lines.add(('', null));
-    lines.addAll([for (final l in platform ? _platformMove : _topDownMove) (l, null)]);
+    lines.addAll([for (final l in move) (l, null)]);
     if (jumpRows.isNotEmpty) lines.addAll([('', null), ...jumpRows]);
   }
 

@@ -313,6 +313,20 @@ class CharacterController2DComponent extends EmberComponent {
   bool hasHazardAt(double x, double y) =>
       _tilesNear(Rect.fromLTWH(x - 0.5, y - 0.5, 1, 1)).any((t) => t.kind == TileKind.hazard);
 
+  /// True if a walker going [dir] (-1 left, 1 right) should turn around: it
+  /// hit a wall on the last move, or it stands on the ground with no ground
+  /// just ahead (a ledge) or a hazard tile just ahead. Never in mid-air.
+  bool blockedAhead(int dir) {
+    if (_hitWall) return true;
+    final t = entity?.getComponent<Transform2DComponent>();
+    if (!_isGrounded || t == null) return false;
+    final left = t.worldPosition.x - t.anchorOffset.x;
+    final width = t.size.x * t.scale.x;
+    final frontX = dir > 0 ? left + width + 2 : left - 2;
+    final feetY = t.worldPosition.y - t.anchorOffset.y + t.size.y * t.scale.y;
+    return !hasGroundAt(frontX, feetY + 4) || hasHazardAt(frontX, feetY - 8);
+  }
+
   /// Launches the character upward (e.g. after stomping an enemy or a spring).
   void bounce(double strength) {
     _velocity.y = -strength;

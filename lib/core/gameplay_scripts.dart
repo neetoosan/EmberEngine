@@ -309,16 +309,8 @@ class PatrolWalker extends GameScript {
     }
 
     cc.updateMovement(horizontalInput: direction.toDouble(), isJumpPressed: false, isJumpJustPressed: false, dt: dt);
-    if (cc.hitWall) {
-      direction = -direction;
-    } else if (turnAtLedges && cc.isGrounded) {
-      final left = t.worldPosition.x - t.anchorOffset.x;
-      final width = t.size.x * t.scale.x;
-      final frontX = direction > 0 ? left + width + 2 : left - 2;
-      final feetY = t.worldPosition.y - t.anchorOffset.y + t.size.y * t.scale.y;
-      // Turn back at ledges and in front of spikes/lava
-      if (!cc.hasGroundAt(frontX, feetY + 4) || cc.hasHazardAt(frontX, feetY - 8)) direction = -direction;
-    }
+    // Turn back at walls, and (unless told not to) at ledges and in front of spikes/lava
+    if (turnAtLedges ? cc.blockedAhead(direction) : cc.hitWall) direction = -direction;
 
     getComponent<FlameSpriteComponent>()?.flipX = direction > 0;
     animator?.play('walk');

@@ -636,6 +636,14 @@ class ProjectDoctor {
               missing.add(o);
             }
           }
+          // Chase and flee move it freely: a Platformer Controller pulls it down at the same time.
+          if (def.id == 'act.chase' || def.id == 'act.flee') {
+            for (final o in users.where((o) => o.components.any((c) => c.$1 == 'Character Controller 2D'))) {
+              fail(use.id, '"${_labelOf(def, use)}": ${o.name} (${o.scene}) has a Platformer Controller. '
+                  "It will fight gravity. Use 'Walk toward' or 'Walk back and forth'.",
+                  warning: true);
+            }
+          }
           if (def.twoDOnly) {
             for (final o in users.where((o) => !missing.contains(o) && !o.components.any((c) => c.$1 == 'Transform 2D'))) {
               components.add('${where(use.id)}: "${_labelOf(def, use)}" works on 2D objects only, and ${o.name} (${o.scene}) is not 2D');
@@ -649,6 +657,12 @@ class ProjectDoctor {
               case SlotType.entityFilter:
                 if (v is Map && v['kind'] == 'tag' && !tags.contains('${v['value']}')) fail(use.id, 'no object has the tag "${v['value']}"', warning: true);
                 if (v is Map && v['kind'] == 'name' && !names.contains('${v['value']}')) fail(use.id, 'no object is called "${v['value']}"', warning: true);
+              case SlotType.target:
+                // An empty tag or name is a problem of its own (Pick what to follow).
+                final tag = v is Map && v['kind'] == 'nearest' ? '${v['tag'] ?? ''}' : '';
+                final name = v is Map && v['kind'] == 'name' ? '${v['name'] ?? ''}' : '';
+                if (tag.trim().isNotEmpty && !tags.contains(tag)) fail(use.id, 'no object has the tag "$tag"', warning: true);
+                if (name.trim().isNotEmpty && !names.contains(name)) fail(use.id, 'no object is called "$name"', warning: true);
               case SlotType.sound:
                 // Names without a dot are sounds Ember makes itself.
                 if (v is String && v.contains('.') && !await exists(v)) fail(use.id, 'the sound "$v" is not in the assets');
