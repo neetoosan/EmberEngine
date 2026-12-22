@@ -548,7 +548,7 @@ class ProjectDoctor {
       }
       for (final v in doc.values.where((v) => v.type == GameValueType.text && !v.isState)) {
         if (textsUsedWith(doc, 'logic', v.name, sets: false).length >= 2) {
-          stateHints.add('${v.name} (${LogicFiles.displayName(file)}) looks like a list of states. Make it a State value in Logic values?');
+          stateHints.add('${v.name} (${LogicFiles.displayName(file)}) looks like a list of states. Make it a State value in Object values?');
         }
       }
       final rowOf = <String, int>{};

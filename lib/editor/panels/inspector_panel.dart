@@ -37,6 +37,7 @@ import '../logic/logic_panel.dart';
 import '../project_session.dart';
 import '../../core/inspectable.dart';
 import '../../logic/logic_files.dart';
+import '../../logic/object_values.dart';
 import '../../logic/rows_model.dart';
 import '../theme/ember_theme.dart';
 import 'property_card.dart';
@@ -1461,6 +1462,13 @@ class _InspectorPanelState extends State<InspectorPanel> {
             for (final v in loaded.doc.values)
               if (v.states != null) v.name: v.states!,
         };
+        // Settings (values the rows only read) show; Memory (values the rows
+        // change) waits in a collapsed section, still editable.
+        final memory = loaded is RowsLoaded ? memoryValues(loaded.doc) : const <String>{};
+        final values = [
+          for (final p in script.inspectableProperties.where((p) => p.name.startsWith('var:'))) _stateDropdown(p, states) ?? p,
+        ];
+        bool isMemory(InspectableProperty p) => memory.contains(p.name.substring('var:'.length));
         final footer = Wrap(children: [
           TextButton.icon(
             key: const ValueKey('open-logic'),
@@ -1474,9 +1482,10 @@ class _InspectorPanelState extends State<InspectorPanel> {
           component: script,
           title: 'Logic · ${LogicFiles.displayName(file)}',
           icon: Icons.account_tree_outlined,
-          properties: [
-            for (final p in script.inspectableProperties.where((p) => p.name.startsWith('var:'))) _stateDropdown(p, states) ?? p,
-          ],
+          properties: [for (final p in values) if (!isMemory(p)) p],
+          moreProperties: [for (final p in values) if (isMemory(p)) p],
+          moreTitle: 'Memory (changes while playing)',
+          moreKey: const Key('logic-memory'),
           readOnly: playing,
           header: playing
               ? const Text(stopToChange, key: Key('logic-values-locked'), style: TextStyle(fontSize: 10, color: EmberTheme.textMuted))

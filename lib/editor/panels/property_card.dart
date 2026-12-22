@@ -30,6 +30,11 @@ class GenericComponentCard extends StatelessWidget {
   /// Shows the properties without letting them change (e.g. during Play).
   final bool readOnly;
 
+  /// More properties in a section that starts collapsed, titled [moreTitle].
+  final List<InspectableProperty> moreProperties;
+  final String moreTitle;
+  final Key? moreKey;
+
   const GenericComponentCard({
     super.key,
     required this.component,
@@ -40,6 +45,9 @@ class GenericComponentCard extends StatelessWidget {
     this.header,
     this.footer,
     this.readOnly = false,
+    this.moreProperties = const [],
+    this.moreTitle = 'More',
+    this.moreKey,
   });
 
   @override
@@ -69,6 +77,24 @@ class GenericComponentCard extends StatelessWidget {
               ]),
             ),
           ),
+          if (moreProperties.isNotEmpty)
+            _Collapsible(
+              key: moreKey,
+              title: moreTitle,
+              // It opens during Play too, to watch the values change.
+              child: IgnorePointer(
+                ignoring: readOnly,
+                child: Opacity(
+                  opacity: readOnly ? 0.55 : 1,
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    for (final p in moreProperties) ...[
+                      _buildProperty(p),
+                      const SizedBox(height: 6),
+                    ],
+                  ]),
+                ),
+              ),
+            ),
           ?footer,
         ],
       ),
@@ -308,4 +334,37 @@ class _StringPropertyFieldState extends State<_StringPropertyField> {
       ),
     );
   }
+}
+
+/// A titled section that starts collapsed; tapping the title opens it.
+class _Collapsible extends StatefulWidget {
+  final String title;
+  final Widget child;
+  const _Collapsible({super.key, required this.title, required this.child});
+
+  @override
+  State<_Collapsible> createState() => _CollapsibleState();
+}
+
+class _CollapsibleState extends State<_Collapsible> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => setState(() => _open = !_open),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(children: [
+              Icon(_open ? Icons.expand_more : Icons.chevron_right, size: 14, color: EmberTheme.textSecondary),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(widget.title, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: EmberTheme.textSecondary)),
+              ),
+            ]),
+          ),
+        ),
+        if (_open) widget.child,
+      ]);
 }

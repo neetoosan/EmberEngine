@@ -6,6 +6,7 @@ import '../../editor/hub/project_manifest.dart';
 import '../../logic/game_states.dart';
 import '../../logic/logic_files.dart';
 import '../../logic/logic_history.dart';
+import '../../logic/object_values.dart';
 import '../../logic/rows_generator.dart' show rowsGeneratedNames;
 import '../../logic/rows_model.dart';
 import '../../scripting/api.dart';
@@ -120,8 +121,10 @@ class GameValuesDialog {
   }
 }
 
-/// One logic's own values (a coin's speed…): each object using the logic
-/// gets its own copy, shown in the Inspector.
+/// One logic's own values, called Object values (a coin's speed…): each
+/// object using the logic gets its own copy, shown in the Inspector.
+/// Settings (values the rows only read) come first, then Memory (values
+/// the rows change).
 class LogicValuesDialog {
   LogicValuesDialog._();
 
@@ -132,11 +135,13 @@ class LogicValuesDialog {
   static Future<RowsDoc?> show(BuildContext context, RowsDoc doc, {String logicName = 'this logic', List<ScriptComponent> objects = const []}) async {
     final edit = await ValuesDialog.show(
       context,
-      title: 'Logic values',
-      blurb: 'Values of this logic, like a speed. Every object using it gets its own, which you can change in the Inspector.',
+      title: 'Object values',
+      blurb: 'Each object using this logic gets its own copy. Settings can be changed per object in the Inspector; '
+          'Memory is what the rows change while playing.',
       values: [for (final v in doc.values) GameValue(name: v.name, type: v.type, initial: v.initial, states: v.states)],
       keyPrefix: 'logic-value',
       showLifetime: false,
+      memory: memoryValues(doc),
       uses: StateUses('logic', {logicName: doc}, objects: [for (final c in objects) (name: c.entity?.name ?? 'an object', vars: c.vars)]),
     );
     if (edit == null) return null;
@@ -172,6 +177,10 @@ class ValuesDialog extends StatefulWidget {
   /// turning text compares into state blocks). Null: nowhere.
   final StateUses? uses;
 
+  /// When given, the values are shown under "Settings" and "Memory": these
+  /// are the names (as they were when the dialog opened) of the Memory ones.
+  final Set<String>? memory;
+
   const ValuesDialog({
     super.key,
     required this.title,
@@ -180,6 +189,7 @@ class ValuesDialog extends StatefulWidget {
     required this.keyPrefix,
     required this.showLifetime,
     this.uses,
+    this.memory,
   });
 
   static Future<ValuesEdit?> show(
@@ -190,10 +200,12 @@ class ValuesDialog extends StatefulWidget {
     required String keyPrefix,
     required bool showLifetime,
     StateUses? uses,
+    Set<String>? memory,
   }) =>
       showDialog<ValuesEdit>(
         context: context,
-        builder: (_) => ValuesDialog(title: title, blurb: blurb, values: values, keyPrefix: keyPrefix, showLifetime: showLifetime, uses: uses),
+        builder: (_) =>
+            ValuesDialog(title: title, blurb: blurb, values: values, keyPrefix: keyPrefix, showLifetime: showLifetime, uses: uses, memory: memory),
       );
 
   @override
@@ -433,6 +445,111 @@ class _ValuesDialogState extends State<ValuesDialog> {
     );
   }
 
+  /// The widgets for value [i]: its row, and its notes and states.
+  List<Widget> _valueRow(int i) {
+    const small = TextStyle(fontSize: 12);
+    return [
+      Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Row(children: [
+          Expanded(
+            flex: 3,
+            child: TextField(
+              key: Key('${widget.keyPrefix}-name'),
+              controller: _rows[i].name,
+              onChanged: (_) => setState(() {}), // the rename warning
+              style: small,
+              decoration: const InputDecoration(isDense: true, hintText: 'name'),
+            ),
+          ),
+          const SizedBox(width: 6),
+          DropdownButton<_Kind>(
+            key: Key('${widget.keyPrefix}-type'),
+            value: _rows[i].kind,
+            style: small,
+            items: const [
+              DropdownMenuItem(value: _Kind.number, child: Text('Number')),
+              DropdownMenuItem(value: _Kind.text, child: Text('Text')),
+              DropdownMenuItem(value: _Kind.state, child: Text('State')),
+              DropdownMenuItem(value: _Kind.flag, child: Text('Yes / no')),
+            ],
+            onChanged: (v) => setState(() => _setKind(_rows[i], v ?? _Kind.number)),
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            flex: 2,
+            child: _rows[i].kind == _Kind.state
+                ? DropdownButton<String>(
+                    key: Key('${widget.keyPrefix}-start'),
+                    isExpanded: true,
+                    style: small,
+                    hint: const Text('starts at', style: small),
+                    value: _rows[i].states.any((c) => c.name == _rows[i].start) ? _rows[i].start : null,
+                    items: [for (final name in {for (final c in _rows[i].states) c.name}) DropdownMenuItem(value: name, child: Text(name))],
+                    onChanged: (v) => setState(() => _rows[i].start = v),
+                  )
+                : TextField(
+                    key: Key('${widget.keyPrefix}-initial'),
+                    controller: _rows[i].initial,
+                    style: small,
+                    decoration: const InputDecoration(isDense: true, hintText: 'starts at'),
+                  ),
+          ),
+          if (widget.showLifetime) ...[
+            const SizedBox(width: 6),
+            DropdownButton<GameValueLifetime>(
+              key: Key('${widget.keyPrefix}-lifetime'),
+              value: _rows[i].lifetime,
+              style: small,
+              items: [
+                for (final e in _lifetimes.entries)
+                  DropdownMenuItem(value: e.key, child: Tooltip(message: e.value.$2, child: Text(e.value.$1))),
+              ],
+              onChanged: (v) => setState(() => _rows[i].lifetime = v ?? GameValueLifetime.resetOnRestart),
+            ),
+          ],
+          IconButton(
+            tooltip: 'Remove',
+            iconSize: 16,
+            onPressed: () => setState(() => _rows.removeAt(i).dispose()),
+            icon: const Icon(Icons.close),
+          ),
+        ]),
+      ),
+      if (widget.showLifetime && _rows[i].renamesSave)
+        Padding(
+          padding: const EdgeInsets.only(left: 4, bottom: 6),
+          child: Text("Players' saved ${_rows[i].origin} will start over.",
+              style: const TextStyle(fontSize: 11, color: EmberTheme.accentAmber)),
+        ),
+      if (_rows[i].kind == _Kind.state) _stateRow(_rows[i]),
+    
+    ];
+  }
+
+  /// A Settings / Memory heading.
+  Widget _heading(String text, Key key) => Padding(
+        key: key,
+        padding: const EdgeInsets.only(top: 6, bottom: 4),
+        child: Text(text, style: EmberTheme.headerStyle.copyWith(fontSize: 11)),
+      );
+
+  /// The values in order, grouped under Settings and Memory when the
+  /// dialog was given [ValuesDialog.memory] (their order is kept as is).
+  List<Widget> _valueRows() {
+    final memory = widget.memory;
+    if (memory == null) return [for (var i = 0; i < _rows.length; i++) ..._valueRow(i)];
+    bool isMemory(int i) => memory.contains(_rows[i].origin);
+    final settings = [for (var i = 0; i < _rows.length; i++) if (!isMemory(i)) i];
+    final changing = [for (var i = 0; i < _rows.length; i++) if (isMemory(i)) i];
+    return [
+      if (settings.isNotEmpty) _heading('Settings', Key('${widget.keyPrefix}-settings')),
+      for (final i in settings) ..._valueRow(i),
+      if (changing.isNotEmpty) _heading('Memory', Key('${widget.keyPrefix}-memory')),
+      for (final i in changing) ..._valueRow(i),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     const small = TextStyle(fontSize: 12);
@@ -445,82 +562,7 @@ class _ValuesDialogState extends State<ValuesDialog> {
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Text(widget.blurb, style: const TextStyle(fontSize: 11, color: EmberTheme.textMuted)),
             const SizedBox(height: 8),
-            for (var i = 0; i < _rows.length; i++) ...[
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Row(children: [
-                  Expanded(
-                    flex: 3,
-                    child: TextField(
-                      key: Key('${widget.keyPrefix}-name'),
-                      controller: _rows[i].name,
-                      onChanged: (_) => setState(() {}), // the rename warning
-                      style: small,
-                      decoration: const InputDecoration(isDense: true, hintText: 'name'),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  DropdownButton<_Kind>(
-                    key: Key('${widget.keyPrefix}-type'),
-                    value: _rows[i].kind,
-                    style: small,
-                    items: const [
-                      DropdownMenuItem(value: _Kind.number, child: Text('Number')),
-                      DropdownMenuItem(value: _Kind.text, child: Text('Text')),
-                      DropdownMenuItem(value: _Kind.state, child: Text('State')),
-                      DropdownMenuItem(value: _Kind.flag, child: Text('Yes / no')),
-                    ],
-                    onChanged: (v) => setState(() => _setKind(_rows[i], v ?? _Kind.number)),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    flex: 2,
-                    child: _rows[i].kind == _Kind.state
-                        ? DropdownButton<String>(
-                            key: Key('${widget.keyPrefix}-start'),
-                            isExpanded: true,
-                            style: small,
-                            hint: const Text('starts at', style: small),
-                            value: _rows[i].states.any((c) => c.name == _rows[i].start) ? _rows[i].start : null,
-                            items: [for (final name in {for (final c in _rows[i].states) c.name}) DropdownMenuItem(value: name, child: Text(name))],
-                            onChanged: (v) => setState(() => _rows[i].start = v),
-                          )
-                        : TextField(
-                            key: Key('${widget.keyPrefix}-initial'),
-                            controller: _rows[i].initial,
-                            style: small,
-                            decoration: const InputDecoration(isDense: true, hintText: 'starts at'),
-                          ),
-                  ),
-                  if (widget.showLifetime) ...[
-                    const SizedBox(width: 6),
-                    DropdownButton<GameValueLifetime>(
-                      key: Key('${widget.keyPrefix}-lifetime'),
-                      value: _rows[i].lifetime,
-                      style: small,
-                      items: [
-                        for (final e in _lifetimes.entries)
-                          DropdownMenuItem(value: e.key, child: Tooltip(message: e.value.$2, child: Text(e.value.$1))),
-                      ],
-                      onChanged: (v) => setState(() => _rows[i].lifetime = v ?? GameValueLifetime.resetOnRestart),
-                    ),
-                  ],
-                  IconButton(
-                    tooltip: 'Remove',
-                    iconSize: 16,
-                    onPressed: () => setState(() => _rows.removeAt(i).dispose()),
-                    icon: const Icon(Icons.close),
-                  ),
-                ]),
-              ),
-              if (widget.showLifetime && _rows[i].renamesSave)
-                Padding(
-                  padding: const EdgeInsets.only(left: 4, bottom: 6),
-                  child: Text("Players' saved ${_rows[i].origin} will start over.",
-                      style: const TextStyle(fontSize: 11, color: EmberTheme.accentAmber)),
-                ),
-              if (_rows[i].kind == _Kind.state) _stateRow(_rows[i]),
-            ],
+            ..._valueRows(),
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton.icon(

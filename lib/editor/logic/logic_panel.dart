@@ -280,7 +280,7 @@ class _LogicPanelState extends State<LogicPanel> {
             key: const Key('logic-values'),
             onPressed: enabled ? () => _editLogicValues(p, file) : null,
             icon: const Icon(Icons.tune, size: 14),
-            label: const Text('Logic values', style: small),
+            label: const Text('Object values', style: small),
           ),
         ),
         TextButton.icon(
