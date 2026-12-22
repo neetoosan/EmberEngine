@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../../core/engine_loop.dart';
+import '../../core/event_bus.dart' show PlayState;
 import '../doctor.dart';
 import '../hub/project_manifest.dart';
 import '../hub/project_package.dart';
@@ -116,6 +118,16 @@ class _EmberDoctorDialogState extends State<EmberDoctorDialog> {
       onOpenGameValues: () async {
         await GameValuesDialog.show(context, project);
         if (mounted) _runDiagnostics();
+      },
+      onAddHealth: (objects) {
+        final engine = EmberEngine.instance;
+        if (engine.playState != PlayState.stopped) {
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text('Stop the game to add Health.')));
+          return;
+        }
+        // The scene being edited lives in the engine; the others in the project.
+        ProjectDoctor.addHealth(objects, (scene) => engine.activeScene.name == scene ? engine.activeScene : project.scenes[scene]);
+        _runDiagnostics();
       },
     );
     if (!mounted) return;

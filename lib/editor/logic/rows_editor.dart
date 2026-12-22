@@ -12,6 +12,7 @@ import '../../logic/rows_model.dart';
 import '../../core/touch_layout.dart';
 import '../../core/transform2d.dart';
 import '../../scripting/game_values.dart';
+import '../../subsystems/combat/combat.dart';
 import '../../subsystems/physics/character_controller2d.dart';
 import '../../subsystems/two_d/camera2d.dart';
 import '../../subsystems/two_d/flame_components.dart';
@@ -33,6 +34,8 @@ final Map<String, (String, String, EmberComponent Function(EmberEntity target))>
   'CharacterController2DComponent': ('Platformer Controller', 'Character Controller 2D', (e) => CharacterController2DComponent(groundY: _hasTileMap(e) ? 1e6 : 500)),
   'TopDownController2DComponent': ('Top-Down Controller', 'Top-Down Controller 2D', (_) => TopDownController2DComponent()),
   'FlameSpriteComponent': ('Sprite', 'Flame Sprite', (_) => FlameSpriteComponent()),
+  // A player gets team "player" and stays when its health runs out.
+  'HealthComponent': ('Health', 'Health', HealthComponent.forObject),
 };
 
 bool _hasTileMap(EmberEntity e) =>
@@ -267,6 +270,8 @@ class _RowsEditorState extends State<RowsEditor> {
         onAcceptWithDetails: (d) {
           _edit((doc) => doc.rows.add(EventRow(
               id: doc.newId('r'), event: BlockUse(id: doc.newId('b'), blockId: d.data.blockId, args: _dropArgs(doc, d.data.blockId)))));
+          // A new row's event may need a component too (the Health events)
+          _offerTouchControls(d.data.blockId, first: false, added: _addComponents(d.data.blockId));
           _offerCamera(d.data.blockId);
         },
         builder: (context, candidates, _) => Container(

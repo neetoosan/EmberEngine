@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../core/assets.dart';
 import '../core/crash_reporter.dart';
 import '../core/game_script.dart';
+import '../core/scene.dart';
 import '../core/version.dart';
 import '../logic/block_catalog.dart';
 import '../logic/game_states.dart';
@@ -12,6 +13,7 @@ import '../logic/rows_generator.dart';
 import '../logic/rows_model.dart';
 import '../scripting/game_values.dart';
 import '../scripting/script_library.dart';
+import '../subsystems/combat/combat.dart';
 import '../subsystems/two_d/sprite_animator.dart';
 import '../subsystems/story/story_script.dart';
 import 'hub/game_exporter.dart';
@@ -101,8 +103,8 @@ class ProjectDoctor {
   /// Sprite path used when no image was picked (drawn as a placeholder box on purpose).
   static const String placeholderSprite = 'assets/sprites/default_character.png';
 
-  /// Runs every check. [onOpenScript], [onSave], [onOpenSettings] and
-  /// [onOpenGameValues] become "fix" buttons.
+  /// Runs every check. [onOpenScript], [onSave], [onOpenSettings],
+  /// [onOpenGameValues] and [onAddHealth] become "fix" buttons.
   /// [assetExists] and [checkExports] are replaceable for tests.
   static Future<List<DiagnosticReportItem>> run(
     DoctorInput input, {
@@ -111,6 +113,7 @@ class ProjectDoctor {
     Future<bool> Function(String path)? assetExists,
     VoidCallback? onOpenSettings,
     VoidCallback? onOpenGameValues,
+    void Function(List<({String scene, String name})> objects)? onAddHealth,
     Future<IconCheck?> Function(String path)? inspectIcon,
     bool checkExports = !kIsWeb,
   }) async {
@@ -126,7 +129,7 @@ class ProjectDoctor {
       ?_stories(input, onOpenScript),
       ?_runtimeErrors(onOpenScript),
       _scriptReferences(input),
-      ...await _logic(input, assetExists ?? _defaultAssetExists(input.projectPath), onOpenGameValues),
+      ...await _logic(input, assetExists ?? _defaultAssetExists(input.projectPath), onOpenGameValues, onAddHealth),
       _sceneLinks(input),
       await _assets(input, assetExists ?? _defaultAssetExists(input.projectPath)),
       _saved(input, onSave),
@@ -498,7 +501,12 @@ class ProjectDoctor {
   /// names (game values, tags, sounds, clips, spawn templates), the objects
   /// using them have the components blocks need, and the generated script is
   /// current. Nothing is reported for a project without logic.
-  static Future<List<DiagnosticReportItem>> _logic(DoctorInput input, Future<bool> Function(String path) exists, VoidCallback? onOpenGameValues) async {
+  static Future<List<DiagnosticReportItem>> _logic(
+    DoctorInput input,
+    Future<bool> Function(String path) exists,
+    VoidCallback? onOpenGameValues,
+    void Function(List<({String scene, String name})> objects)? onAddHealth,
+  ) async {
     final files = input.scripts.keys.where(LogicFiles.isLogicFile).toList()..sort();
     if (files.isEmpty) return const [];
     final gameValues = GameValues.parse(input.scripts[GameValues.fileName]);
@@ -518,6 +526,10 @@ class ProjectDoctor {
     final stateHints = <String>[];
     // Off-screen blocks need a Camera 2D in the scene of each object using them.
     var offScreenUsed = false;
+    // Health blocks: this object needs Health; hurting the same team does nothing.
+    var healthUsed = false;
+    final healthNotes = <String>[];
+    final needHealth = <({String scene, String name})>{};
     final cameraNotes = <String>[];
     final cameraScenes = _scenesWithCamera(input);
 
@@ -574,7 +586,33 @@ class ProjectDoctor {
           final def = BlockCatalog.instance.byId(use.blockId);
           if (def == null) continue;
           final missing = <Object>{}; // objects already told what this block needs
+          if (_healthBlocks.contains(def.id)) healthUsed = true;
+          // Hurting, healing or watching this object's health: a warning
+          // with a fix (it does nothing without Health, but runs).
+          if (_healthOnSelf(def, use)) {
+            for (final o in users.where((o) => !o.components.any((c) => c.$1 == 'Health'))) {
+              final label = const {'act.damage': 'Hurt this object', 'act.heal': 'Heal this object', 'act.defeat': "Take all of this object's health"}[def.id] ?? _labelOf(def);
+              healthNotes.add('${where(use.id)}: "$label" needs Health on ${o.name} (${o.scene})');
+              needHealth.add((scene: o.scene, name: o.name));
+              missing.add(o);
+            }
+          }
+          if (def.id == 'act.damage' && row.event.blockId == 'event.touched' && (use.args['who'] ?? def.slot('who')!.defaultValue) == 'other') {
+            final filter = row.event.args['who'] ?? BlockCatalog.instance.byId('event.touched')!.slot('who')!.defaultValue;
+            final kind = filter is Map ? filter['kind'] : null, what = filter is Map ? '${filter['value'] ?? ''}' : '';
+            final victims = [
+              for (final v in objects)
+                if (((kind == 'tag' && v.tags.contains(what)) || (kind == 'name' && v.name == what)) && _teamOf(v, health: true) != null) v,
+            ];
+            for (final o in users) {
+              final team = _teamOf(o);
+              if (team == null || victims.isEmpty || victims.any((v) => _teamOf(v, health: true) != team)) continue;
+              healthNotes.add('${where(use.id)}: ${o.name} (${o.scene}) and every object ${kind == 'name' ? 'called' : 'tagged'} "$what" are on team "$team". '
+                  "They're on the same team, so nothing gets hurt.");
+            }
+          }
           for (final need in def.requires) {
+            if (need == 'HealthComponent') continue; // reported under Logic health
             final label = requiredComponents[need]?.$1 ?? need, type = requiredComponents[need]?.$2 ?? need;
             for (final o in users.where((o) => !o.components.any((c) => c.$1 == type))) {
               components.add('${where(use.id)}: "${_labelOf(def)}" needs $label on ${o.name} (${o.scene})');
@@ -684,6 +722,18 @@ class ProjectDoctor {
               ? null
               : 'Add a Camera 2D to the scene. Without one, objects always count as on the screen.',
         ),
+      if (healthUsed)
+        DiagnosticReportItem(
+          title: 'Logic health',
+          category: 'Logic',
+          status: healthNotes.isEmpty ? HealthStatus.passed : HealthStatus.warning,
+          details: healthNotes.isEmpty ? 'Objects using health blocks have Health, and they can hurt what they touch.' : _list(healthNotes),
+          recommendation: healthNotes.isEmpty
+              ? null
+              : 'Add Health to the objects, and give the ones that hurt each other different teams (Health → Team).',
+          actionLabel: needHealth.isEmpty || onAddHealth == null ? null : 'Add Health',
+          action: needHealth.isEmpty || onAddHealth == null ? null : () => onAddHealth(needHealth.toList()),
+        ),
       if (stateHints.isNotEmpty)
         DiagnosticReportItem(
           title: 'Logic states',
@@ -695,6 +745,46 @@ class ProjectDoctor {
           action: onOpenGameValues,
         ),
     ];
+  }
+
+  /// Blocks about health (and the two Health events).
+  static const _healthBlocks = {'act.damage', 'act.heal', 'act.defeat', 'val.health', 'val.maxHealth', 'event.damaged', 'event.dies'};
+
+  /// True if [use] needs Health on the object running it: a Health event, or
+  /// hurting, healing or defeating "this".
+  static bool _healthOnSelf(BlockDef def, BlockUse use) {
+    if (def.id == 'event.damaged' || def.id == 'event.dies') return true;
+    if (def.id != 'act.damage' && def.id != 'act.heal' && def.id != 'act.defeat') return false;
+    return (use.args['who'] ?? def.slot('who')!.defaultValue) == 'self';
+  }
+
+  /// The team [o] fights for: its Health's team, else a `team:` tag (shots);
+  /// null when it has neither (or, with [health], no Health: it can't be hurt).
+  static String? _teamOf(({String scene, String name, Set<String> tags, List<(String, Map<String, dynamic>)> components}) o, {bool health = false}) {
+    final h = o.components.where((c) => c.$1 == 'Health').firstOrNull;
+    if (h != null) return h.$2['team'] as String? ?? 'monster';
+    if (health) return null;
+    for (final t in o.tags) {
+      if (t.startsWith('team:')) return t.substring(5);
+    }
+    return null;
+  }
+
+  /// The "Add Health" fix: adds Health (as blocks add it, see
+  /// [HealthComponent.forObject]) to every object called each name in its
+  /// scene that has none. [sceneOf] finds a scene by name (null: skip it).
+  /// Returns how many it added.
+  static int addHealth(Iterable<({String scene, String name})> objects, EmberScene? Function(String scene) sceneOf) {
+    var added = 0;
+    for (final o in objects) {
+      final scene = sceneOf(o.scene);
+      if (scene == null) continue;
+      for (final e in scene.allEntities.where((e) => e.name == o.name && !e.hasComponent<HealthComponent>()).toList()) {
+        e.addComponent(HealthComponent.forObject(e));
+        added++;
+      }
+    }
+    return added;
   }
 
   /// Blocks that move an object with the arrow keys (player controls).

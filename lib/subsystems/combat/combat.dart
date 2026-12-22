@@ -47,6 +47,13 @@ class HealthComponent extends EmberComponent {
     this.showBar = false,
   }) : health = health ?? maxHealth;
 
+  /// Health as a block or the Inspector adds it to [e]: an object tagged
+  /// `player` is on team "player" (so monsters can hurt it, and it can't
+  /// hurt itself) and stays when its health runs out (the game decides
+  /// what happens then). Anything else gets the defaults.
+  factory HealthComponent.forObject(EmberEntity e) =>
+      e.tags.contains('player') ? HealthComponent(team: 'player', destroyOnDeath: false) : HealthComponent();
+
   bool get isDead => health <= 0;
   bool get isInvulnerable => _invulnerable > 0;
 

@@ -16,6 +16,7 @@ import 'package:ember_engine/logic/rows_generator.dart';
 import 'package:ember_engine/logic/rows_model.dart';
 import 'package:ember_engine/scripting/game_values.dart';
 import 'package:ember_engine/scripting/script_library.dart';
+import 'package:ember_engine/subsystems/combat/combat.dart';
 import 'package:ember_engine/subsystems/physics/character_controller2d.dart';
 import 'package:ember_engine/subsystems/ui/ui_text.dart';
 import 'package:ember_engine/templates/platformer_blocks.dart';
@@ -81,13 +82,14 @@ void main() {
     test('built only with rows: no problems, no custom code, scripts current and compiling', () {
       final files = platformerBlocksFiles();
       final logics = files.keys.where(LogicFiles.isLogicFile).toList();
-      expect(logics, unorderedEquals(['Hero.rows', 'Coin.rows', 'HUD.rows']));
+      expect(logics, unorderedEquals(['Hero.rows', 'Coin.rows', 'HUD.rows', 'Spikes.rows']));
       final values = GameValues.parse(files[GameValues.fileName]);
       expect(values.map((v) => (v.name, v.type, v.initial, v.lifetime)), [
         ('coins', GameValueType.number, 0, GameValueLifetime.resetOnRestart),
         ('state', GameValueType.text, 'playing', GameValueLifetime.resetOnRestart),
+        ('hearts', GameValueType.number, 3, GameValueLifetime.resetOnRestart),
       ]);
-      expect(values.last.states, ['playing', 'won']);
+      expect(values[1].states, ['playing', 'won']);
       for (final f in logics) {
         final doc = (RowsDoc.parse(files[f]!) as RowsLoaded).doc;
         expect(doc.rows.expand((r) => r.blocks).where((b) => b.blockId == 'act.code'), isEmpty, reason: f);
@@ -97,7 +99,8 @@ void main() {
         expect(EmberScripts.check(LogicFiles.scriptOf(f), clean.source), isNull, reason: f);
       }
       expect(files.keys.where((k) => k.endsWith('.ember') && !LogicFiles.isLogicScript(k)), isEmpty, reason: 'no hand-written scripts');
-      expect(files['HUD.rows.ember'], contains(r'"Coins ${formatNumber(Game.data["coins"], 0)} / ${formatNumber(total, 0)}"'));
+      expect(files['HUD.rows.ember'],
+          contains(r'"Coins ${formatNumber(Game.data["coins"], 0)} / ${formatNumber(total, 0)}   Hearts ${formatNumber(Game.data["hearts"], 0)}"'));
       expect(files['Hero.rows.ember'], contains('self.controller.move(_ctlRun, _ctlJumpHeld, _ctlJumpPressed);'));
       expect(files['Hero.rows.ember'], contains('Input.action("up")'), reason: 'Space, W or Up jump');
       expect(files['Hero.rows.ember'], contains('if (Game.data["state"] == "playing") {'), reason: 'controls only while playing');
@@ -117,7 +120,7 @@ void main() {
           users.add(c.scriptName);
         }
       }
-      expect(users.toSet(), {'Hero.rows.ember', 'Coin.rows.ember', 'HUD.rows.ember'});
+      expect(users.toSet(), {'Hero.rows.ember', 'Coin.rows.ember', 'HUD.rows.ember', 'Spikes.rows.ember'});
       expect(project.activeScene.findByName('Hero')!.getComponent<ScriptComponent>()!.vars['fallLimit'], anyOf(isNull, 600));
       final doctor = await ProjectDoctor.run(
         DoctorInput.fromContent(ProjectSession.contentOf(project)),
@@ -125,7 +128,7 @@ void main() {
         assetExists: (path) async => true,
       );
       final logic = doctor.where((i) => i.category == 'Logic').toList();
-      expect(logic.map((i) => i.title), contains('Logic controls'));
+      expect(logic.map((i) => i.title), containsAll(['Logic controls', 'Logic health']));
       for (final i in logic) {
         expect(i.status, HealthStatus.passed, reason: '${i.title}: ${i.details}');
       }
@@ -164,13 +167,13 @@ void main() {
       frames(5);
       final coins = engine.activeScene.allEntities.where((e) => e.tags.contains('coin')).toList();
       expect(coins, hasLength(12));
-      expect(text('HUD'), 'Coins 0 / 12');
+      expect(text('HUD'), 'Coins 0 / 12   Hearts 3');
       for (final c in coins) {
         c.getComponent<Transform2DComponent>()!.position = heroAt - Vector2(0, 6);
         frames(3);
       }
       expect(EmberScripts.instance.gameData['coins'], 12);
-      expect(text('HUD'), 'Coins 12 / 12');
+      expect(text('HUD'), 'Coins 12 / 12   Hearts 3');
       expect(text('Message'), 'You found every coin!');
       expect(EmberScripts.instance.gameData['state'], 'won');
 
@@ -183,6 +186,60 @@ void main() {
       hero.getComponent<Transform2DComponent>()!.position = at - Vector2(0, 60);
       frames(60);
       expect(heroAt.y, closeTo(at.y, 1), reason: 'gravity still pulls it down');
+    });
+  });
+
+  group('18. spikes and hearts', () {
+    List<EmberEntity> spikes() => engine.activeScene.allEntities.where((e) => e.name.startsWith('Spikes')).toList();
+    HealthComponent heroHealth() => hero.getComponent<HealthComponent>()!;
+
+    /// Puts the hero on the first spikes for a few frames, then back at the start.
+    void step0nSpikes() {
+      final at = spikes().first.getComponent<Transform2DComponent>()!.position.clone();
+      hero.getComponent<Transform2DComponent>()!.position = at;
+      hero.getComponent<CharacterController2DComponent>()!.velocity.setZero();
+      frames(3);
+      hero.getComponent<Transform2DComponent>()!.position = Vector2(2 * Quest.tile + Quest.tile / 2, 10 * Quest.tile);
+      hero.getComponent<CharacterController2DComponent>()!.velocity.setZero();
+      frames(3);
+    }
+
+    test('the hero has player Health, kept when it runs out; two spikes sit on the floor, away from the start', () {
+      final h = heroHealth();
+      expect((h.maxHealth, h.team, h.destroyOnDeath, h.invulnerableTime, h.showBar), (3, 'player', false, 1.0, true));
+      expect(spikes(), hasLength(2));
+      for (final s in spikes()) {
+        expect(s.getComponent<ScriptComponent>()!.scriptName, 'Spikes.rows.ember');
+        expect(s.getComponent<Transform2DComponent>()!.position.x, greaterThan(10 * Quest.tile), reason: 'not on the first run');
+        expect(s.getComponent<Transform2DComponent>()!.position.y, 10 * Quest.tile, reason: 'on the floor');
+      }
+      final spikesDoc = (RowsDoc.parse(platformerBlocksFiles()['Spikes.rows']!) as RowsLoaded).doc;
+      final row = spikesDoc.rows.single;
+      expect(row.event.args['who'], {'kind': 'tag', 'value': 'player'});
+      expect(row.actions.single.blockId, 'act.damage');
+      expect(row.actions.single.args, {'who': 'other', 'amount': 1});
+    });
+
+    test('spikes take the hearts 3 -> 2 and the HUD shows it', () {
+      frames(5);
+      expect(text('HUD'), 'Coins 0 / 12   Hearts 3');
+      step0nSpikes();
+      expect(heroHealth().health, 2);
+      expect(EmberScripts.instance.gameData['hearts'], 2);
+      expect(text('HUD'), 'Coins 0 / 12   Hearts 2');
+    });
+
+    test('three hits restart the level with the hearts back to 3', () {
+      final before = engine.activeScene;
+      for (var i = 0; i < 3; i++) {
+        step0nSpikes();
+        frames(65); // past the second of invulnerability
+      }
+      expect(identical(engine.activeScene, before), isFalse, reason: 'the level restarted');
+      frames(3);
+      expect(heroHealth().health, 3);
+      expect(EmberScripts.instance.gameData['hearts'], 3);
+      expect(text('HUD'), 'Coins 0 / 12   Hearts 3');
     });
   });
 }

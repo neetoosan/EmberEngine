@@ -1698,7 +1698,7 @@ class _InspectorPanelState extends State<InspectorPanel> {
             entity.addComponent(TopDownController2DComponent());
             break;
           case 'Health':
-            entity.addComponent(HealthComponent());
+            entity.addComponent(HealthComponent.forObject(entity));
             break;
           case 'MonsterAI':
             if (!entity.hasComponent<TopDownController2DComponent>()) entity.addComponent(TopDownController2DComponent(moveSpeed: 70));

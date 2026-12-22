@@ -579,6 +579,10 @@ class _EntityHost extends HostType {
         });
       case 'overlaps':
         return _fn(name, (a) => Combat.bodyOf(e).overlaps(Combat.bodyOf(_entity(a[0], 'other'))));
+      case 'hp':
+        return e.getComponent<HealthComponent>()?.health ?? 0;
+      case 'maxHp':
+        return e.getComponent<HealthComponent>()?.maxHealth ?? 0;
       case 'clicked':
         return _clicked(e);
       case 'onScreen':
@@ -752,6 +756,11 @@ class _ComponentHost extends HostType {
         )), null),
     'heal': ((c) => c is HealthComponent, (c, n) => _fn(n, (a) {
           (c as HealthComponent).heal(_num(a, 0, 'amount'));
+          return null;
+        }), null),
+    // Ignores team and invulnerability; the killer (default: the script's object) gets onKill
+    'kill': ((c) => c is HealthComponent, (c, n) => _fn(n, (a) {
+          (c as HealthComponent).kill(source: a.isNotEmpty && a[0] != null ? _entity(a[0], 'source') : (identical(_self, c.entity) ? null : _self));
           return null;
         }), null),
     // Top-down movement
@@ -2107,7 +2116,9 @@ void _registerDocs() {
     ('parent', 'Parent entity, or null.'),
     ('sprite', 'Its Flame Sprite (frame, flipX, opacity, tint, asset).'),
     ('animator', 'Its Sprite Animator (play("run"), current, finished).'),
-    ('health', 'Its Health (health, maxHealth, damage(n), heal(n), dead).'),
+    ('health', 'Its Health (health, maxHealth, damage(n), heal(n), kill(), dead). kill() takes all its health at once, even while invulnerable.'),
+    ('hp', 'Its health as a number: 0 without a Health component.'),
+    ('maxHp', 'Its most health (Max Health): 0 without a Health component.'),
     ('mover', 'Its Top-Down Controller (move(dir), velocity, facing, knockback(v)).'),
     ('controller', 'Its Platformer Controller (move(x, jumpHeld, jumpPressed), grounded, jumped (it jumped in the last move), bounce()), or in 3D its Character Controller 3D (move(dir), jump(), grounded).'),
     ('mesh', 'Its Mesh Renderer 3D (color, emission, opacity, flash()).'),

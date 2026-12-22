@@ -134,6 +134,7 @@ class BlockDef {
 
 const _ops = ['==', '!=', '<', '<=', '>', '>='];
 const _who = SlotDef('who', SlotType.who, 'self', ['self', 'other']);
+const _whoOther = SlotDef('who', SlotType.who, 'other', ['self', 'other']);
 
 /// The state blocks' slots. The editor fills both when the block is dropped.
 const _stateValue = SlotDef('value', SlotType.stateValue);
@@ -197,8 +198,13 @@ const List<BlockDef> _friendly = [
       id: 'event.stateBecomes', kind: BlockKind.event, category: 'Events', icon: '⇄', label: 'When {value} switches to {state}', code: '',
       slots: [_stateValue, _stateOption], callback: 'onUpdate(dt)',
       help: 'Runs once, on the frame the value becomes this state (and on the first frame if it already is).'),
-  BlockDef(id: 'event.damaged', kind: BlockKind.event, category: 'Events', icon: '💥', label: 'When damaged', code: '', callback: 'onDamaged(amount, source)'),
-  BlockDef(id: 'event.dies', kind: BlockKind.event, category: 'Events', icon: '💀', label: 'When it dies', code: '', callback: 'onDeath(killer)'),
+  BlockDef(
+      id: 'event.damaged', kind: BlockKind.event, category: 'Events', icon: '💥', label: 'When it gets hurt', code: '',
+      callback: 'onDamaged(amount, source)', requires: ['HealthComponent']),
+  BlockDef(
+      id: 'event.dies', kind: BlockKind.event, category: 'Events', icon: '💀', label: 'When its health runs out', code: '',
+      callback: 'onDeath(killer)', requires: ['HealthComponent'],
+      help: 'An object tagged player stays in the game: choose what happens, like Restart the game.'),
   // Runs after the Platformer Controller moved (rows_generator.dart), only with 'Run and jump' in the logic.
   BlockDef(
       id: 'event.jumps', kind: BlockKind.event, category: 'Events', icon: '⤒', label: 'When it jumps', code: '_ctlJumped',
@@ -274,6 +280,24 @@ const List<BlockDef> _friendly = [
   BlockDef(
       id: 'val.saved', kind: BlockKind.value, category: 'Values', icon: '💾', label: 'Remembered {key} (or {fallback})',
       code: 'loadValue({key}, {fallback})', slots: [SlotDef('key', SlotType.text, 'best'), SlotDef('fallback', SlotType.expression, 0)]),
+
+  // --- Health: every block checks the object has Health, so one without
+  // it is simply not hurt. Hurting "other" counts this object as the source:
+  // objects on the same team never hurt each other.
+  BlockDef(
+      id: 'act.damage', kind: BlockKind.action, category: 'Health', icon: '💥', label: 'Hurt {who} by {amount}',
+      code: 'if ({who}.has("Health")) {who}.health.damage({amount});',
+      slots: [_whoOther, SlotDef('amount', SlotType.expression, 1)],
+      help: 'Not while it is invulnerable (just hurt), and never an object on the same team (Health → Team).'),
+  BlockDef(
+      id: 'act.heal', kind: BlockKind.action, category: 'Health', icon: '❤', label: 'Heal {who} by {amount}',
+      code: 'if ({who}.has("Health")) {who}.health.heal({amount});', slots: [_who, SlotDef('amount', SlotType.expression, 1)]),
+  BlockDef(
+      id: 'act.defeat', kind: BlockKind.action, category: 'Health', icon: '💀', label: "Take all of {who}'s health",
+      code: 'if ({who}.has("Health")) {who}.health.kill();', slots: [_whoOther],
+      help: 'Even while it is invulnerable, and whatever its team.'),
+  BlockDef(id: 'val.health', kind: BlockKind.value, category: 'Health', icon: '❤', label: 'Health of {who}', code: '{who}.hp', slots: [_who]),
+  BlockDef(id: 'val.maxHealth', kind: BlockKind.value, category: 'Health', icon: '❤', label: 'Most health of {who}', code: '{who}.maxHp', slots: [_who]),
 
   // --- Actions: movement
   // The two controls blocks only collect input in their row; the generator
