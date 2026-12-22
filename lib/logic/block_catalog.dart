@@ -68,6 +68,10 @@ class SlotDef {
   final String? unit;
   final String? unitOne;
 
+  /// For choice slots: what a problem message asks the user to pick
+  /// ("how to compare" → "Pick how to compare: is, is not."). Default "one".
+  final String? pick;
+
   const SlotDef(
     this.name,
     this.type, {
@@ -77,6 +81,7 @@ class SlotDef {
     this.textFirst = false,
     this.unit,
     this.unitOne,
+    this.pick,
   });
 
   /// For [SlotType.choice] and [SlotType.who]: the allowed values.
@@ -170,7 +175,11 @@ const _ops = {
 };
 const _whoLabels = {'self': 'this', 'other': 'the thing it touched'};
 const _who = SlotDef('who', SlotType.who, defaultValue: 'self', label: 'who', choiceLabels: _whoLabels);
-const _whoOther = SlotDef('who', SlotType.who, defaultValue: 'other', label: 'who', choiceLabels: _whoLabels);
+
+/// The health blocks say "this object", as the Doctor does ("Hurt this object").
+const _healthWhoLabels = {'self': 'this object', 'other': 'the thing it touched'};
+const _healthWho = SlotDef('who', SlotType.who, defaultValue: 'self', label: 'who', choiceLabels: _healthWhoLabels);
+const _healthWhoOther = SlotDef('who', SlotType.who, defaultValue: 'other', label: 'who', choiceLabels: _healthWhoLabels);
 
 /// A value or number slot.
 const _value = 'value';
@@ -184,6 +193,7 @@ const _stateOption = SlotDef('state', SlotType.stateOption, label: 'state');
 const _side = SlotDef('side', SlotType.choice,
     defaultValue: 'any side',
     label: 'side',
+    pick: 'a side',
     choiceLabels: {'any side': 'any side', 'left': 'left', 'right': 'right', 'top': 'top', 'bottom': 'bottom'});
 const Map<String, String> _offScreenCode = {
   'any side': '!self.onScreen',
@@ -283,7 +293,7 @@ const List<BlockDef> _friendly = [
       id: 'cond.compare', kind: BlockKind.condition, category: 'Conditions', icon: '?', label: '{a} {op} {b}', code: '{a} {op} {b}',
       slots: [
         SlotDef('a', SlotType.expression, defaultValue: {'logic': 'score'}, label: _value),
-        SlotDef('op', SlotType.choice, defaultValue: '>=', label: 'is…', choiceLabels: _ops),
+        SlotDef('op', SlotType.choice, defaultValue: '>=', label: 'is…', choiceLabels: _ops, pick: 'how to compare'),
         SlotDef('b', SlotType.expression, defaultValue: 10, label: _value),
       ],
       searchWords: ['if', 'compare', 'equals', 'greater', 'less', 'more']),
@@ -291,7 +301,7 @@ const List<BlockDef> _friendly = [
       id: 'cond.stateIs', kind: BlockKind.condition, category: 'Conditions', icon: '⇄', label: '{value} {is} {state}', code: '',
       variantSlot: 'is',
       variants: {'is': '{value} == {state}', 'is not': '{value} != {state}'},
-      slots: [_stateValue, SlotDef('is', SlotType.choice, defaultValue: 'is', label: 'is…', choiceLabels: {'is': 'is', 'is not': 'is not'}), _stateOption],
+      slots: [_stateValue, SlotDef('is', SlotType.choice, defaultValue: 'is', label: 'is…', choiceLabels: {'is': 'is', 'is not': 'is not'}, pick: 'how to compare'), _stateOption],
       trayText: '[value] is / is not [state]', searchWords: ['state', 'if']),
   BlockDef(
       id: 'cond.offScreen', kind: BlockKind.condition, category: 'Conditions', icon: '⇱', label: 'It is off the screen ({side})', code: '',
@@ -391,24 +401,23 @@ const List<BlockDef> _friendly = [
   BlockDef(
       id: 'act.damage', kind: BlockKind.action, category: 'Health', icon: '💥', label: 'Hurt {who} by {amount}',
       code: 'if ({who}.has("Health")) {who}.health.damage({amount});',
-      slots: [_whoOther, SlotDef('amount', SlotType.expression, defaultValue: 1, label: 'amount')],
+      slots: [_healthWhoOther, SlotDef('amount', SlotType.expression, defaultValue: 1, label: 'amount')],
       help: 'Not while it is invulnerable (just hurt), and never an object on the same team (Health → Team).',
       searchWords: ['damage', 'attack', 'hit']),
   BlockDef(
       id: 'act.heal', kind: BlockKind.action, category: 'Health', icon: '❤', label: 'Heal {who} by {amount}',
-      code: 'if ({who}.has("Health")) {who}.health.heal({amount});', slots: [_who, SlotDef('amount', SlotType.expression, defaultValue: 1, label: 'amount')],
+      code: 'if ({who}.has("Health")) {who}.health.heal({amount});', slots: [_healthWho, SlotDef('amount', SlotType.expression, defaultValue: 1, label: 'amount')],
       searchWords: ['restore']),
-  // "this object's" reads better than "this's" here.
   BlockDef(
-      id: 'act.defeat', kind: BlockKind.action, category: 'Health', icon: '💀', label: "Take all of {who}'s health",
+      id: 'act.defeat', kind: BlockKind.action, category: 'Health', icon: '💀', label: 'Take all the health of {who}',
       code: 'if ({who}.has("Health")) {who}.health.kill();',
-      slots: [SlotDef('who', SlotType.who, defaultValue: 'other', label: 'who', choiceLabels: {'self': 'this object', 'other': 'the thing it touched'})],
+      slots: [_healthWhoOther],
       help: 'Even while it is invulnerable, and whatever its team.', searchWords: ['kill', 'die', 'defeat']),
   BlockDef(
-      id: 'val.health', kind: BlockKind.value, category: 'Health', icon: '❤', label: 'Health of {who}', code: '{who}.hp', slots: [_who],
+      id: 'val.health', kind: BlockKind.value, category: 'Health', icon: '❤', label: 'Health of {who}', code: '{who}.hp', slots: [_healthWho],
       searchWords: ['hp']),
   BlockDef(
-      id: 'val.maxHealth', kind: BlockKind.value, category: 'Health', icon: '❤', label: 'Most health of {who}', code: '{who}.maxHp', slots: [_who],
+      id: 'val.maxHealth', kind: BlockKind.value, category: 'Health', icon: '❤', label: 'Most health of {who}', code: '{who}.maxHp', slots: [_healthWho],
       searchWords: ['max hp', 'maximum']),
 
   // --- Actions: movement
@@ -427,7 +436,7 @@ const List<BlockDef> _friendly = [
             '_ctlJumpPressed = Input.actionPressed("jump") || Input.actionPressed("up");',
       },
       slots: [
-        SlotDef('jump', SlotType.choice, defaultValue: 'Space, W or ↑', label: 'jump keys', choiceLabels: {'Space': 'Space', 'Space, W or ↑': 'Space, W or ↑'}),
+        SlotDef('jump', SlotType.choice, defaultValue: 'Space, W or ↑', label: 'jump keys', pick: 'the jump keys', choiceLabels: {'Space': 'Space', 'Space, W or ↑': 'Space, W or ↑'}),
       ],
       requires: ['CharacterController2DComponent'], twoDOnly: true,
       help: "← → or A D to run. On phones: the on-screen joystick and Jump button.\nSpeed and jump height are set in the controller's Inspector card.",
@@ -449,7 +458,7 @@ const List<BlockDef> _friendly = [
       },
       slots: [
         SlotDef('speed', SlotType.expression, defaultValue: 200, label: 'speed', unit: 'pixels a second', unitOne: 'pixel a second'),
-        SlotDef('axes', SlotType.choice, defaultValue: 'in any direction', label: 'directions', choiceLabels: {
+        SlotDef('axes', SlotType.choice, defaultValue: 'in any direction', label: 'directions', pick: 'the directions', choiceLabels: {
           'in any direction': 'in any direction',
           'left and right only': 'left and right only',
           'up and down only': 'up and down only',
@@ -469,7 +478,7 @@ const List<BlockDef> _friendly = [
         'down': 'self.y += {speed} * dt;',
       },
       slots: [
-        SlotDef('direction', SlotType.choice, defaultValue: 'left', label: 'direction', choiceLabels: {'left': 'left', 'right': 'right', 'up': 'up', 'down': 'down'}),
+        SlotDef('direction', SlotType.choice, defaultValue: 'left', label: 'direction', pick: 'a direction', choiceLabels: {'left': 'left', 'right': 'right', 'up': 'up', 'down': 'down'}),
         _speed,
       ],
       needsDt: true, twoDOnly: true, searchWords: ['scroll', 'direction']),
@@ -533,7 +542,7 @@ const List<BlockDef> _friendly = [
       id: 'act.wait', kind: BlockKind.action, category: 'Game flow', icon: '⏳', label: 'Wait {seconds} ({mode})', code: '',
       slots: [
         _seconds,
-        SlotDef('mode', SlotType.choice, defaultValue: 'ignore', label: 'repeats', choiceLabels: {'ignore': 'ignore repeats', 'restart': 'start over on repeat'}),
+        SlotDef('mode', SlotType.choice, defaultValue: 'ignore', label: 'repeats', pick: 'what a repeat does', choiceLabels: {'ignore': 'ignore repeats', 'restart': 'start over on repeat'}),
       ],
       searchWords: ['delay', 'timer', 'after', 'pause']),
   BlockDef(
@@ -647,9 +656,10 @@ class BlockCatalog {
   /// The first sentence of [doc], on one line, ending with a full stop.
   static String firstSentence(String doc) {
     final one = doc.replaceAll(RegExp(r'\s+'), ' ').trim();
-    final end = RegExp(r'(?<!\b(e\.g|i\.e|etc))[.!?](?=\s+[A-Z("]|$)').firstMatch(one);
+    // A sentence ends before a capital, a quote, or a code word like "destroy() …".
+    final end = RegExp(r'(?<!\b(e\.g|i\.e|etc))[.!?](?=\s+(?:[A-Z("]|[a-z_]\w*\()|$)').firstMatch(one);
     final s = end == null ? one : one.substring(0, end.start + 1);
-    return s.isEmpty || RegExp(r'[.!?]$').hasMatch(s) ? s : '$s.';
+    return s.isEmpty || RegExp(r'[.!?…:]$').hasMatch(s) ? s : '$s.';
   }
 
   /// Splits `name(a, b, () { ... })` into its top-level parameters.

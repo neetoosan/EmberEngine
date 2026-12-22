@@ -105,17 +105,49 @@ void main() {
     }
   });
 
-  testWidgets('14. the Inspector Logic card: Settings shown, Memory collapsed; an override of a Memory value applies and shows there', (tester) async {
+  testWidgets('a new value goes last, after Memory; the dialog scrolls to it and focuses its name; saved order unchanged', (tester) async {
+    await pumpPanel(tester);
+    tester.view.physicalSize = const Size(1400, 600);
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('logic-values')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Add value'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add value'));
+    await tester.pumpAndSettle();
+    final names = find.byKey(const Key('logic-value-name'));
+    expect(names, findsNWidgets(9));
+    final added = tester.widget<TextField>(names.last);
+    expect(added.controller!.text, isEmpty, reason: 'the new value is the last row');
+    expect(added.focusNode?.hasFocus, isTrue, reason: 'its name is focused');
+    final y = tester.getTopLeft(names.last).dy;
+    expect(y, greaterThan(tester.getTopLeft(find.text('Memory')).dy));
+    expect(y, greaterThan(tester.getTopLeft(names.at(7)).dy), reason: 'after the last Memory value');
+    final dialog = tester.getRect(find.byType(AlertDialog));
+    expect(dialog.contains(tester.getCenter(names.last)), isTrue, reason: 'scrolled into view');
+    await tester.enterText(names.last, 'extra');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    final doc = (RowsDoc.parse(p.scripts['Bird.rows']!) as RowsLoaded).doc;
+    expect([for (final v in doc.values) v.name], ['gravity', 'flapVelocity', 'maxFall', 'groundY', 'velocity', 'alive', 'hoverTime', 'baseY', 'extra']);
+  });
+
+  testWidgets('14. the Inspector Logic card: Settings shown, Memory collapsed and counting its overrides; an override applies at runtime', (tester) async {
     tester.view.physicalSize = const Size(1400, 3000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final bird = engine.activeScene.findByName('Bird')!;
     final script = bird.getComponent<ScriptComponent>()!;
-    (script.scriptInstance as ConfigurableScript).setField('baseY', 77);
+    script.vars['gravity'] = 900; // a Setting: not counted
+    script.vars['hoverTime'] = 0; // the same as its start: not counted
     ProjectSession.instance.begin(p, content: () => {});
     engine.selectEntity(bird);
-    await tester.pumpWidget(MaterialApp(home: Scaffold(body: Align(alignment: Alignment.topRight, child: InspectorPanel(engine: engine)))));
-    await tester.pump();
+    Future<void> inspect() async {
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: Align(alignment: Alignment.topRight, child: InspectorPanel(key: UniqueKey(), engine: engine)))));
+      await tester.pump();
+    }
+
+    await inspect();
     final card = find.byKey(const Key('logic-memory'));
     expect(card, findsOneWidget);
     for (final s in ['Gravity', 'Flap Velocity', 'Max Fall', 'Ground Y']) {
@@ -125,12 +157,23 @@ void main() {
     for (final m in ['Hover Time', 'Base Y']) {
       expect(find.textContaining(m), findsNothing, reason: '$m is collapsed');
     }
-    await tester.tap(find.text('Memory (changes while playing)'));
+
+    script.vars['velocity'] = 55;
+    await inspect();
+    expect(find.text('Memory (changes while playing) · 1 set here'), findsOneWidget);
+    await tester.tap(find.text('Memory (changes while playing) · 1 set here'));
     await tester.pumpAndSettle();
-    expect(find.descendant(of: card, matching: find.textContaining('Base Y')), findsWidgets);
-    expect(find.descendant(of: card, matching: find.textContaining('77')), findsWidgets, reason: 'the override shows in Memory');
-    expect(script.vars['baseY'] ?? (script.scriptInstance as ConfigurableScript).exposedFields['baseY'], 77);
+    expect(find.descendant(of: card, matching: find.textContaining('Hover Time')), findsWidgets);
+    expect(find.descendant(of: card, matching: find.textContaining('55')), findsWidgets, reason: 'the override shows in Memory');
     ProjectSession.instance.end();
-    await tester.pump();
+    await tester.pumpWidget(const SizedBox());
+
+    // At runtime the object starts with its own value (the rows don't change velocity while ready).
+    engine.play();
+    engine.step();
+    final running = engine.activeScene.findByName('Bird')!.getComponent<ScriptComponent>()!.scriptInstance as EmberScriptBehavior;
+    expect(running.instance!.fields['velocity'], 55);
+    expect(running.instance!.fields['gravity'], 900);
+    engine.stop();
   });
 }

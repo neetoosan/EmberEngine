@@ -117,7 +117,7 @@ void main() {
       final cat = BlockCatalog.instance;
       expect(cat.byId('act.damage')!.label, 'Hurt {who} by {amount}');
       expect(cat.byId('act.heal')!.label, 'Heal {who} by {amount}');
-      expect(cat.byId('act.defeat')!.label, "Take all of {who}'s health");
+      expect(cat.byId('act.defeat')!.label, 'Take all the health of {who}');
       expect(cat.byId('val.health')!.label, 'Health of {who}');
       expect(cat.byId('val.maxHealth')!.label, 'Most health of {who}');
       expect([for (final d in cat.friendly) if (d.category == 'Health') d.id], ['act.damage', 'act.heal', 'act.defeat', 'val.health', 'val.maxHealth']);
@@ -367,7 +367,7 @@ void main() {
     });
 
     test('1. healing or taking all health of the thing it touched has the same check', () async {
-      for (final (block, label) in [('act.heal', 'Heal the thing it touched'), ('act.defeat', "Take all of the thing it touched's health")]) {
+      for (final (block, label) in [('act.heal', 'Heal the thing it touched'), ('act.defeat', 'Take all the health of the thing it touched')]) {
         final logic = RowsDoc()
           ..rows.add(EventRow(id: 'r1', event: b('b1', 'event.touched', {'who': {'kind': 'tag', 'value': 'player'}}), actions: [b('b2', block, {'who': 'other'})]));
         final item = (await doctor(touchProject(logic))).firstWhere((i) => i.title == 'Logic health');

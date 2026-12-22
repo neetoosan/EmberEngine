@@ -51,7 +51,12 @@ String newerBlockMessage(String blockId) => 'This block comes from a newer Ember
 String _pickFor(SlotDef slot) => slotLabel(slot) == 'value' ? 'Pick a value.' : 'Pick a value for "${slotLabel(slot)}".';
 
 /// The choices of [slot] by their labels, for a problem message.
-String _oneOf(SlotDef slot, Iterable<String> choices) => '"${slotLabel(slot)}" should be one of ${[for (final c in choices) choiceLabel(slot, c)].join(', ')}.';
+String _oneOf(SlotDef slot, Iterable<String> choices) => 'Pick ${slot.pick ?? 'one'}: ${[for (final c in choices) choiceLabel(slot, c)].join(', ')}.';
+
+/// For a block that isn't the [kind] this place needs: from a newer Ember,
+/// or a known block of another kind.
+String _wrongBlock(String blockId, BlockCatalog catalog) =>
+    catalog.byId(blockId) == null ? newerBlockMessage(blockId) : "This block can't go here.";
 
 const _damagedText = 'This text is damaged. Type it again.';
 
@@ -247,7 +252,7 @@ String renderSlot(
             throw const SlotRenderError('This value block is damaged. Pick it again.');
           }
           final def = (catalog ?? BlockCatalog.instance).byId(use.blockId);
-          if (def == null || def.kind != BlockKind.value) throw SlotRenderError(newerBlockMessage(use.blockId));
+          if (def == null || def.kind != BlockKind.value) throw SlotRenderError(_wrongBlock(use.blockId, catalog ?? BlockCatalog.instance));
           return _fill(def, use, (s, x) => renderSlot(s, x, gameValues: gameValues, logicValues: logicValues, hasOther: hasOther, catalog: catalog));
         default:
           throw SlotRenderError(slotLabel(slot) == 'value' ? 'This needs a value.' : '"${slotLabel(slot)}" needs a value.');
@@ -397,7 +402,7 @@ GeneratedScript generateRows(RowsDoc doc, {required String logicName, bool trace
     if (!row.enabled) continue;
     final event = cat.byId(row.event.blockId);
     if (event == null || event.kind != BlockKind.event) {
-      problems.add(GenerationProblem(row.event.id, newerBlockMessage(row.event.blockId)));
+      problems.add(GenerationProblem(row.event.id, _wrongBlock(row.event.blockId, cat)));
       continue;
     }
     if (event.id == 'event.jumps' && controls != _platformControls) {
@@ -429,7 +434,7 @@ GeneratedScript generateRows(RowsDoc doc, {required String logicName, bool trace
     for (final c in row.conditions) {
       final def = cat.byId(c.blockId);
       if (def == null || def.kind != BlockKind.condition) {
-        problems.add(GenerationProblem(c.id, newerBlockMessage(c.blockId)));
+        problems.add(GenerationProblem(c.id, _wrongBlock(c.blockId, cat)));
         conditions.add('false');
         continue;
       }
@@ -452,7 +457,7 @@ GeneratedScript generateRows(RowsDoc doc, {required String logicName, bool trace
         final a = list[i];
         final def = cat.byId(a.blockId);
         if (def == null || def.kind != BlockKind.action) {
-          problems.add(GenerationProblem(a.id, newerBlockMessage(a.blockId)));
+          problems.add(GenerationProblem(a.id, _wrongBlock(a.blockId, cat)));
           continue;
         }
         if (def.needsDt && !frame) {

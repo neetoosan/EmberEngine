@@ -23,10 +23,11 @@ const Map<String, String> writingBlocks = {
 };
 
 /// True if Ember Script [code] assigns [name] (`name =`, `+=`, `-=`, `*=`,
-/// `/=`, `++`, `--`), not a field like `self.name` or `other.name`.
+/// `/=`, `??=`, `++`, `--`), not a field like `self.name` or `other.name`,
+/// and not a declaration of its own (`var name = 1;`, `final`, `const`: a new local).
 bool codeWrites(String code, String name) {
   final n = RegExp.escape(name);
-  return RegExp('(?<![\\w.\$])$n\\s*(?:[-+*/%]?=(?!=)|\\+\\+|--)').hasMatch(code) ||
+  return RegExp('(?<![\\w.\$])(?<!\\b(?:var|final|const)\\s+)$n\\s*(?:(?:[-+*/%]|\\?\\?)?=(?!=)|\\+\\+|--)').hasMatch(code) ||
       RegExp('(?:\\+\\+|--)\\s*$n(?![\\w(])').hasMatch(code);
 }
 

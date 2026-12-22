@@ -41,6 +41,9 @@ class _Draft {
   final GameValueLifetime originLifetime;
   final TextEditingController name;
   final TextEditingController initial;
+
+  /// The name field's focus: a new value's name is focused when it is added.
+  final FocusNode focus = FocusNode();
   _Kind kind;
   GameValueLifetime lifetime;
   final List<_StateChip> states;
@@ -60,6 +63,7 @@ class _Draft {
   void dispose() {
     name.dispose();
     initial.dispose();
+    focus.dispose();
   }
 
   /// A saved value under a new name starts over on players' devices (its
@@ -457,6 +461,7 @@ class _ValuesDialogState extends State<ValuesDialog> {
             child: TextField(
               key: Key('${widget.keyPrefix}-name'),
               controller: _rows[i].name,
+              focusNode: _rows[i].focus,
               onChanged: (_) => setState(() {}), // the rename warning
               style: small,
               decoration: const InputDecoration(isDense: true, hintText: 'name'),
@@ -511,7 +516,12 @@ class _ValuesDialogState extends State<ValuesDialog> {
           IconButton(
             tooltip: 'Remove',
             iconSize: 16,
-            onPressed: () => setState(() => _rows.removeAt(i).dispose()),
+            onPressed: () {
+              final removed = _rows[i];
+              setState(() => _rows.removeAt(i));
+              // Its fields let go of it in this frame's rebuild.
+              WidgetsBinding.instance.addPostFrameCallback((_) => removed.dispose());
+            },
             icon: const Icon(Icons.close),
           ),
         ]),
@@ -535,19 +545,34 @@ class _ValuesDialogState extends State<ValuesDialog> {
       );
 
   /// The values in order, grouped under Settings and Memory when the
-  /// dialog was given [ValuesDialog.memory] (their order is kept as is).
+  /// dialog was given [ValuesDialog.memory], with values added since it
+  /// opened last (under "New"). Their saved order is kept as is.
   List<Widget> _valueRows() {
     final memory = widget.memory;
     if (memory == null) return [for (var i = 0; i < _rows.length; i++) ..._valueRow(i)];
-    bool isMemory(int i) => memory.contains(_rows[i].origin);
-    final settings = [for (var i = 0; i < _rows.length; i++) if (!isMemory(i)) i];
-    final changing = [for (var i = 0; i < _rows.length; i++) if (isMemory(i)) i];
+    final settings = [for (var i = 0; i < _rows.length; i++) if (_rows[i].origin != null && !memory.contains(_rows[i].origin)) i];
+    final changing = [for (var i = 0; i < _rows.length; i++) if (memory.contains(_rows[i].origin)) i];
+    final added = [for (var i = 0; i < _rows.length; i++) if (_rows[i].origin == null) i];
     return [
       if (settings.isNotEmpty) _heading('Settings', Key('${widget.keyPrefix}-settings')),
       for (final i in settings) ..._valueRow(i),
       if (changing.isNotEmpty) _heading('Memory', Key('${widget.keyPrefix}-memory')),
       for (final i in changing) ..._valueRow(i),
+      if (added.isNotEmpty) _heading('New', Key('${widget.keyPrefix}-new')),
+      for (final i in added) ..._valueRow(i),
     ];
+  }
+
+  /// Adds an empty value at the end, scrolls to it and focuses its name.
+  void _addValue() {
+    final draft = _Draft('', '0', _Kind.number, GameValueLifetime.resetOnRestart);
+    setState(() => _rows.add(draft));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_rows.contains(draft)) return;
+      draft.focus.requestFocus();
+      final field = draft.focus.context;
+      if (field != null) Scrollable.ensureVisible(field, alignment: 0.5, duration: const Duration(milliseconds: 150));
+    });
   }
 
   @override
@@ -566,7 +591,7 @@ class _ValuesDialogState extends State<ValuesDialog> {
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton.icon(
-                onPressed: () => setState(() => _rows.add(_Draft('', '0', _Kind.number, GameValueLifetime.resetOnRestart))),
+                onPressed: _addValue,
                 icon: const Icon(Icons.add, size: 14),
                 label: const Text('Add value', style: small),
               ),

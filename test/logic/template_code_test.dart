@@ -8,8 +8,13 @@ import 'package:ember_engine/templates/tap_blocks.dart';
 
 /// Iteration 6 renamed every label. Labels are display-only: the code every
 /// template logic turns into must stay the same, apart from its `// Row N:`
-/// comments. The goldens were captured from the generator before the
-/// renames (run with EMBER_WRITE_GOLDENS=1 to write them again).
+/// comments.
+///
+/// The goldens in goldens/templates are the pre-iteration-6 baseline: they
+/// were captured from the generator before any label changed (commit
+/// 067514d). Never capture them again: rewritten goldens would prove
+/// nothing. A real change to the code a template makes belongs in that
+/// template's own tests.
 void main() {
   final templates = {
     'Flappy': flappyBlocksFiles,
@@ -28,10 +33,6 @@ void main() {
       for (final f in logics) {
         final script = File('test/logic/goldens/templates/$template-${LogicFiles.scriptOf(f)}');
         final rows = File('test/logic/goldens/templates/$template-$f');
-        if (Platform.environment['EMBER_WRITE_GOLDENS'] == '1') {
-          script.writeAsStringSync(files[LogicFiles.scriptOf(f)]!);
-          rows.writeAsStringSync(files[f]!);
-        }
         expect(withoutRowComments(files[LogicFiles.scriptOf(f)]!), withoutRowComments(script.readAsStringSync()), reason: '$template $f code');
         expect(files[f], rows.readAsStringSync().replaceAll('\r\n', '\n'), reason: '$template $f rows are stored the same');
       }

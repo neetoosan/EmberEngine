@@ -7,6 +7,7 @@ import '../core/game_script.dart';
 import '../core/scene.dart';
 import '../core/version.dart';
 import '../logic/block_catalog.dart';
+import '../logic/block_labels.dart';
 import '../logic/game_states.dart';
 import '../logic/logic_files.dart';
 import '../logic/rows_generator.dart';
@@ -594,7 +595,8 @@ class ProjectDoctor {
           if (_healthOnSelf(def, use)) {
             healthChecked += users.length;
             for (final o in users.where((o) => !o.components.any((c) => c.$1 == 'Health'))) {
-              final label = const {'act.damage': 'Hurt this object', 'act.heal': 'Heal this object', 'act.defeat': "Take all of this object's health"}[def.id] ?? _labelOf(def);
+              final label = const {'act.damage': 'Hurt this object', 'act.heal': 'Heal this object', 'act.defeat': 'Take all the health of this object'}[def.id] ??
+                  _labelOf(def, use);
               healthNotes.add('${where(use.id)}: "$label" needs Health on ${o.name} (${o.scene})');
               needHealth.add((scene: o.scene, name: o.name));
               missing.add(o);
@@ -630,13 +632,13 @@ class ProjectDoctor {
             if (need == 'HealthComponent') continue; // reported under Logic health
             final label = requiredComponents[need]?.$1 ?? need, type = requiredComponents[need]?.$2 ?? need;
             for (final o in users.where((o) => !o.components.any((c) => c.$1 == type))) {
-              components.add('${where(use.id)}: "${_labelOf(def)}" needs $label on ${o.name} (${o.scene})');
+              components.add('${where(use.id)}: "${_labelOf(def, use)}" needs $label on ${o.name} (${o.scene})');
               missing.add(o);
             }
           }
           if (def.twoDOnly) {
             for (final o in users.where((o) => !missing.contains(o) && !o.components.any((c) => c.$1 == 'Transform 2D'))) {
-              components.add('${where(use.id)}: "${_labelOf(def)}" works on 2D objects only, and ${o.name} (${o.scene}) is not 2D');
+              components.add('${where(use.id)}: "${_labelOf(def, use)}" works on 2D objects only, and ${o.name} (${o.scene}) is not 2D');
             }
           }
           for (final slot in def.slots) {
@@ -770,7 +772,7 @@ class ProjectDoctor {
   static const _touchedLabels = {
     'act.damage': 'Hurt the thing it touched',
     'act.heal': 'Heal the thing it touched',
-    'act.defeat': "Take all of the thing it touched's health",
+    'act.defeat': 'Take all the health of the thing it touched',
   };
 
   /// Blocks about health (and the two Health events).
@@ -819,7 +821,8 @@ class ProjectDoctor {
   /// Blocks that move an object with the arrow keys (player controls).
   static const _controlBlocks = {'act.platformControls', 'act.topDownControls', 'act.moveWithKeys'};
 
-  static String _labelOf(BlockDef def) => def.label.replaceAll(RegExp(r'\s*\{\w+\}'), '').trim();
+  /// [def] as it reads in the row, with [use]'s values: "Keep moving left at 100 pixels a second".
+  static String _labelOf(BlockDef def, BlockUse use) => blockSentence(def, use).replaceAll(RegExp('[\r\n\u2028\u2029]'), ' ');
 
   /// The scenes with a Camera 2D the game uses for the screen: enabled, on
   /// an enabled object with a Transform 2D, with a design size.

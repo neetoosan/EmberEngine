@@ -394,7 +394,7 @@ void onUpdate(dt) {
     test('11. an unknown variant value is a problem', () {
       final g = generateRows(always('act.dirMove', {'direction': 'sideways'}), logicName: 'D');
       expect(g.problems.single.elementId, 'b2'); // event b1, action b2, then the row r3
-      expect(g.problems.single.message, '"direction" should be one of left, right, up, down.');
+      expect(g.problems.single.message, 'Pick a direction: left, right, up, down.');
       final m = generateRows(always('act.moveWithKeys', {'axes': 'diagonally'}), logicName: 'M');
       expect(m.problems.single.elementId, 'b2');
       expect(EmberScripts.check('d.ember', g.source), isNull);

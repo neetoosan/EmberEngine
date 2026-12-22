@@ -87,7 +87,7 @@ void main() {
     test('self / other read "this" / "the thing it touched"', () {
       expect(blockSentence(cat.byId('act.destroy')!, use('act.destroy', {'who': 'self'})), 'Remove this');
       expect(blockSentence(cat.byId('act.damage')!, use('act.damage', {'who': 'other', 'amount': 1})), 'Hurt the thing it touched by 1');
-      expect(blockSentence(cat.byId('act.defeat')!, use('act.defeat', {'who': 'self'})), "Take all of this object's health");
+      expect(blockSentence(cat.byId('act.defeat')!, use('act.defeat', {'who': 'self'})), 'Take all the health of this object');
       expect(blockSentence(cat.byId('act.wait')!, use('act.wait', {'seconds': 2, 'mode': 'restart'})), 'Wait 2 seconds (start over on repeat)');
     });
 

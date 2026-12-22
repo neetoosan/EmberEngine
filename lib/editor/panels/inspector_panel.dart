@@ -1469,6 +1469,10 @@ class _InspectorPanelState extends State<InspectorPanel> {
           for (final p in script.inspectableProperties.where((p) => p.name.startsWith('var:'))) _stateDropdown(p, states) ?? p,
         ];
         bool isMemory(InspectableProperty p) => memory.contains(p.name.substring('var:'.length));
+        // Memory values this object starts with its own value (not the logic's start).
+        final ownMemory = loaded is RowsLoaded
+            ? loaded.doc.values.where((v) => memory.contains(v.name) && script.vars.containsKey(v.name) && script.vars[v.name] != v.initial).length
+            : 0;
         final footer = Wrap(children: [
           TextButton.icon(
             key: const ValueKey('open-logic'),
@@ -1484,7 +1488,7 @@ class _InspectorPanelState extends State<InspectorPanel> {
           icon: Icons.account_tree_outlined,
           properties: [for (final p in values) if (!isMemory(p)) p],
           moreProperties: [for (final p in values) if (isMemory(p)) p],
-          moreTitle: 'Memory (changes while playing)',
+          moreTitle: ownMemory == 0 ? 'Memory (changes while playing)' : 'Memory (changes while playing) · $ownMemory set here',
           moreKey: const Key('logic-memory'),
           readOnly: playing,
           header: playing
