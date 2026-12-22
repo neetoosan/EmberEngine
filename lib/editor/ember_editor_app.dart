@@ -30,6 +30,7 @@ import 'project_session.dart';
 import 'script/script_workspace.dart';
 import 'shortcuts/editor_shortcuts.dart';
 import 'theme/ember_theme.dart';
+import 'ui_primitives/compact_controls.dart';
 
 /// Screen mode for Ember Editor.
 enum EditorScreenMode {
@@ -44,10 +45,10 @@ enum EditorScreenMode {
 ///
 /// Implements the "Minimal Surface, Maximum Control" workstation UI:
 /// - Startup Hub & Project Launcher with Starter Templates & Package Importer
-/// - 36px Top Bar with Mode, Gizmo switchers, Doctor diagnostics, and Hub return
-/// - 240px Collapsible Left Hierarchy Shelf (Ctrl+B)
+/// - 40px Top Bar with Mode, Gizmo switchers, Doctor diagnostics, and Hub return
+/// - Resizable Left Hierarchy Shelf (Ctrl+B)
 /// - Adaptive Central Viewport (2D Flame vs 3D Native)
-/// - 300px Collapsible Right Inspector Shelf (Ctrl+I)
+/// - Resizable Right Inspector Shelf (Ctrl+I)
 /// - Collapsible Bottom Console/Asset/Tilemap/Script Drawer (~)
 /// - Spotlight Command Palette (Ctrl+K)
 /// - Zen Mode Canvas (Tab / F11)
@@ -70,6 +71,8 @@ class _EmberEditorAppState extends State<EmberEditorApp> {
 
   bool _showHierarchy = true;
   bool _showInspector = true;
+  double _hierarchyWidth = 240.0;
+  double _inspectorWidth = 300.0;
   bool _isBottomDrawerExpanded = false;
   bool _isZenMode = false;
   bool _showVirtualJoystick = false;
@@ -171,10 +174,11 @@ class _EmberEditorAppState extends State<EmberEditorApp> {
       ),
     );
     return Container(
+      height: 28,
       padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
-        color: EmberTheme.surfaceCard,
-        borderRadius: BorderRadius.circular(5),
+        color: EmberTheme.surfaceInput,
+        borderRadius: BorderRadius.circular(EmberTheme.radiusSm),
         border: Border.all(color: EmberTheme.borderSubtle),
       ),
       child: Row(
@@ -632,13 +636,17 @@ class _EmberEditorAppState extends State<EmberEditorApp> {
             body: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // 1. Top Bar (36px)
+                // 1. Top Bar (40px)
                 EditorTopBar(
                   engine: _engine,
                   onOpenCommandPalette: () => _openCommandPalette(appContext),
                   onToggleZenMode: _toggleZenMode,
                   onToggleVirtualJoystick: () => setState(() => _showVirtualJoystick = !_showVirtualJoystick),
                   showVirtualJoystick: _showVirtualJoystick,
+                  showHierarchy: _showHierarchy,
+                  showInspector: _showInspector,
+                  onToggleHierarchy: () => setState(() => _showHierarchy = !_showHierarchy),
+                  onToggleInspector: () => setState(() => _showInspector = !_showInspector),
                   onOpenProjectHub: _leaveToHub,
                   hasUnsavedChanges: ProjectSession.instance.isDirty,
                   onOpenDoctor: () => EmberDoctorDialog.show(
@@ -675,27 +683,63 @@ class _EmberEditorAppState extends State<EmberEditorApp> {
                     index: _workspace,
                     sizing: StackFit.expand,
                     children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          // Left Shelf: Hierarchy
-                          if (_showHierarchy) HierarchyPanel(engine: _engine),
+                      EmberPanelScope(
+                        hierarchyWidth: _hierarchyWidth,
+                        inspectorWidth: _inspectorWidth,
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            // Left Shelf: Hierarchy
+                            if (_showHierarchy) ...[
+                              HierarchyPanel(engine: _engine),
+                              EmberResizeHandle(
+                                axis: Axis.vertical,
+                                semanticLabel: 'Resize hierarchy panel',
+                                accentColor: EmberTheme.modeAccent(_engine.mode == EngineMode.twoD),
+                                onDelta: (delta) => setState(
+                                  () => _hierarchyWidth = (_hierarchyWidth + delta).clamp(180.0, 420.0),
+                                ),
+                                onReset: () => setState(() => _hierarchyWidth = 240.0),
+                              ),
+                            ],
 
-                          // Central Viewport Canvas + Virtual Joystick
-                          Expanded(
-                            child: Stack(
-                              children: [
-                                Positioned.fill(child: ViewportContainer(engine: _engine)),
-                                // The game's own touch controls, to try them while playing
-                                if (_showVirtualJoystick)
-                                  Positioned.fill(child: TouchControlsOverlay(layout: _currentProject?.game.touchLayout ?? TouchLayout.classic())),
-                              ],
+                            // Central Viewport Canvas + Virtual Joystick
+                            Expanded(
+                              child: Stack(
+                                children: [
+                                  Positioned.fill(
+                                    child: ViewportContainer(
+                                      engine: _engine,
+                                      isZenMode: _isZenMode,
+                                      onExitZenMode: _isZenMode ? _toggleZenMode : null,
+                                    ),
+                                  ),
+                                  // The game's own touch controls, to try them while playing
+                                  if (_showVirtualJoystick)
+                                    Positioned.fill(
+                                      child: TouchControlsOverlay(
+                                        layout: _currentProject?.game.touchLayout ?? TouchLayout.classic(),
+                                      ),
+                                    ),
+                                ],
+                              ),
                             ),
-                          ),
 
-                          // Right Shelf: Inspector
-                          if (_showInspector) InspectorPanel(engine: _engine),
-                        ],
+                            // Right Shelf: Inspector
+                            if (_showInspector) ...[
+                              EmberResizeHandle(
+                                axis: Axis.vertical,
+                                semanticLabel: 'Resize inspector panel',
+                                accentColor: EmberTheme.modeAccent(_engine.mode == EngineMode.twoD),
+                                onDelta: (delta) => setState(
+                                  () => _inspectorWidth = (_inspectorWidth - delta).clamp(240.0, 480.0),
+                                ),
+                                onReset: () => setState(() => _inspectorWidth = 300.0),
+                              ),
+                              InspectorPanel(engine: _engine),
+                            ],
+                          ],
+                        ),
                       ),
                       ScriptWorkspace(
                         engine: _engine,
