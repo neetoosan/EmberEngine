@@ -3,18 +3,23 @@ import '../../core/engine_loop.dart';
 import '../../core/event_bus.dart';
 import '../../core/scene_serializer.dart';
 import '../theme/ember_theme.dart';
+import '../ui_primitives/compact_controls.dart';
 import '../ui_primitives/status_pill.dart';
 
-/// 36px Minimalist Header Top Bar for Ember Engine.
+/// 40px Elevated Header Top Bar for Ember Engine.
 ///
-/// Houses Logo, Scene Name, Transport Controls (Play/Pause/Step/Stop),
-/// 2D/3D Mode Switcher, Gizmo Selectors (W, E, R), Save, Mobile Touch, Power Mode, and Performance Stats Pill.
+/// Organized into 3 responsive clusters (brand/workspace/scene, transport/mode/gizmos,
+/// palette/history/file/panels/telemetry/actions) with a live Play/Pause accent underline.
 class EditorTopBar extends StatelessWidget {
   final EmberEngine engine;
   final VoidCallback onOpenCommandPalette;
   final VoidCallback onToggleZenMode;
   final VoidCallback? onToggleVirtualJoystick;
   final bool showVirtualJoystick;
+  final bool showHierarchy;
+  final bool showInspector;
+  final VoidCallback? onToggleHierarchy;
+  final VoidCallback? onToggleInspector;
   final VoidCallback? onSaveScene;
 
   /// Shows a dot on the save button.
@@ -41,6 +46,10 @@ class EditorTopBar extends StatelessWidget {
     required this.onToggleZenMode,
     this.onToggleVirtualJoystick,
     this.showVirtualJoystick = false,
+    this.showHierarchy = true,
+    this.showInspector = true,
+    this.onToggleHierarchy,
+    this.onToggleInspector,
     this.onSaveScene,
     this.hasUnsavedChanges = false,
     this.onOpenProjectHub,
@@ -58,381 +67,537 @@ class EditorTopBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final mode = engine.mode;
     final is2D = mode == EngineMode.twoD;
+    final accent = EmberTheme.modeAccent(is2D);
     final playState = engine.playState;
+    final isPlaying = playState == PlayState.playing;
+    final isPaused = playState == PlayState.paused;
+    final isSimLive = isPlaying || isPaused;
+    final simAccent = isPlaying ? EmberTheme.playModeTint : EmberTheme.pauseModeTint;
+    final screenWidth = MediaQuery.sizeOf(context).width;
 
     return Container(
-      height: 36,
-      padding: const EdgeInsets.symmetric(horizontal: 10),
+      height: 40,
       decoration: const BoxDecoration(
-        color: EmberTheme.surfacePanel,
+        color: EmberTheme.surfaceElevated,
         border: Border(
           bottom: BorderSide(color: EmberTheme.borderMedium, width: 1),
         ),
       ),
-      child: Row(
+      child: Stack(
+        fit: StackFit.expand,
         children: [
-          // 1. Logo & Engine Title
-          InkWell(
-            onTap: onOpenProjectHub,
-            borderRadius: BorderRadius.circular(4),
-            child: Tooltip(
-              message: 'Project Hub / Switch Project',
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final avail = constraints.maxWidth;
+                final showCtrlK = screenWidth >= 1400;
+                final showTouch = onToggleVirtualJoystick != null && screenWidth >= 1650;
+                final showStatusPill = avail >= 1160;
+                final showPower = avail >= 980;
+                final showWorkspace = avail >= 920;
+
+                final brandAndSwitch = _buildBrandAndWorkspace(is2D, showWorkspace: showWorkspace);
+                final scenePill = _buildScenePill();
+                final centerCluster = _buildCenterCluster(is2D, playState, accent);
+                final rightCluster = _buildRightCluster(
+                  is2D: is2D,
+                  accent: accent,
+                  showCtrlK: showCtrlK,
+                  showTouch: showTouch,
+                  showStatusPill: showStatusPill,
+                  showPower: showPower,
+                );
+
+                return Row(
+                  children: [
+                    brandAndSwitch,
+                    const SizedBox(width: 6),
+                    Flexible(
+                      flex: 6,
+                      child: scenePill,
+                    ),
+                    const Spacer(),
+                    const SizedBox(width: 6),
+                    centerCluster,
+                    const SizedBox(width: 6),
+                    const Spacer(),
+                    rightCluster,
+                  ],
+                );
+              },
+            ),
+          ),
+
+          // Live simulation 1.5px bottom accent line
+          if (isSimLive)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: IgnorePointer(
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 160),
+                  height: 1.5,
+                  color: simAccent,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBrandAndWorkspace(bool is2D, {required bool showWorkspace}) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // Brand Mark
+        InkWell(
+          onTap: onOpenProjectHub,
+          borderRadius: BorderRadius.circular(EmberTheme.radiusSm),
+          child: Tooltip(
+            message: 'Project Hub / Switch Project',
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
               child: Row(
+                mainAxisSize: MainAxisSize.min,
                 children: [
                   Container(
-                    width: 20,
-                    height: 20,
+                    width: 22,
+                    height: 22,
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
                         colors: is2D
                             ? [EmberTheme.accentFlame, const Color(0xFF00B4D8)]
                             : [EmberTheme.accentEmber, const Color(0xFF8B5CF6)],
                       ),
-                      borderRadius: BorderRadius.circular(4),
+                      borderRadius: BorderRadius.circular(EmberTheme.radiusSm + 1),
                     ),
                     child: const Icon(Icons.local_fire_department, size: 14, color: Colors.white),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 7),
                   const Text(
                     'EMBER',
                     style: TextStyle(
                       color: Colors.white,
                       fontSize: 12,
                       fontWeight: FontWeight.w800,
-                      letterSpacing: 1.0,
+                      letterSpacing: 1.1,
                     ),
                   ),
                 ],
               ),
             ),
           ),
+        ),
 
-          SizedBox(width: workspaceSwitch == null ? 12 : 8),
-          Container(width: 1, height: 16, color: EmberTheme.borderMedium),
-          SizedBox(width: workspaceSwitch == null ? 12 : 8),
+        _vDivider(),
 
-          if (workspaceSwitch != null) ...[
-            workspaceSwitch!,
-            const SizedBox(width: 8),
-          ],
+        if (workspaceSwitch != null && showWorkspace) workspaceSwitch!,
+      ],
+    );
+  }
 
-          // 2. Active Scene (a scene/level menu when a project is open)
-          // Flexible: on narrow windows the scene name shrinks instead of overflowing
-          Flexible(
-            // Most of the free space goes to the scene name, not the spacer after it
-            flex: 6,
-            child: sceneSelector ??
-                Text(
-                  engine.activeScene.name,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: EmberTheme.textSecondary,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-          ),
-
-          const Spacer(),
-
-          // 3. Simulation Transport Controls (Play, Pause, Step, Stop)
-          Container(
-            height: 26,
-            padding: const EdgeInsets.symmetric(horizontal: 2),
-            decoration: BoxDecoration(
-              color: EmberTheme.surfaceCard,
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(color: EmberTheme.borderSubtle),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                // Play / Pause
-                _buildTransportBtn(
-                  icon: playState == PlayState.playing ? Icons.pause : Icons.play_arrow,
-                  tooltip: playState == PlayState.playing ? 'Pause Simulation' : 'Play Simulation',
-                  color: playState == PlayState.playing ? EmberTheme.accentAmber : EmberTheme.accentGreen,
-                  isActive: playState == PlayState.playing,
-                  onPressed: () {
-                    if (playState == PlayState.playing) {
-                      engine.pause();
-                    } else {
-                      engine.play();
-                    }
-                  },
-                ),
-
-                // Step 1 frame
-                _buildTransportBtn(
-                  icon: Icons.skip_next,
-                  tooltip: 'Step 1 Frame',
-                  color: EmberTheme.textSecondary,
-                  isActive: false,
-                  onPressed: () => engine.step(),
-                ),
-
-                // Stop
-                _buildTransportBtn(
-                  icon: Icons.stop,
-                  tooltip: 'Stop & Reset Scene',
-                  color: playState != PlayState.stopped ? EmberTheme.accentRed : EmberTheme.textMuted,
-                  isActive: playState != PlayState.stopped,
-                  onPressed: playState != PlayState.stopped ? () => engine.stop() : null,
-                ),
-              ],
+  Widget _buildScenePill() {
+    return Container(
+      height: 26,
+      constraints: const BoxConstraints(maxWidth: 190),
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      decoration: BoxDecoration(
+        color: EmberTheme.surfaceInput,
+        borderRadius: BorderRadius.circular(EmberTheme.radiusSm),
+        border: Border.all(color: EmberTheme.borderSubtle),
+      ),
+      alignment: Alignment.centerLeft,
+      child: sceneSelector ??
+          Text(
+            engine.activeScene.name,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: EmberTheme.textSecondary,
+              fontSize: 11,
+              fontWeight: FontWeight.w500,
             ),
           ),
+    );
+  }
 
-          const SizedBox(width: 12),
+  Widget _buildCenterCluster(bool is2D, PlayState playState, Color accent) {
+    final isPlaying = playState == PlayState.playing;
+    final isPaused = playState == PlayState.paused;
 
-          // 4. Mode Switcher (2D Flame vs 3D Native)
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // Transport Controls (Play/Pause, Step, Stop)
+        Container(
+          height: 28,
+          padding: const EdgeInsets.symmetric(horizontal: 3),
+          decoration: BoxDecoration(
+            color: EmberTheme.surfaceInput,
+            borderRadius: BorderRadius.circular(EmberTheme.radiusSm),
+            border: Border.all(
+              color: isPlaying
+                  ? EmberTheme.playModeTint.withValues(alpha: 0.45)
+                  : (isPaused ? EmberTheme.pauseModeTint.withValues(alpha: 0.45) : EmberTheme.borderSubtle),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _buildTransportBtn(
+                icon: isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                tooltip: isPlaying ? 'Pause Simulation' : 'Play Simulation',
+                color: isPlaying ? EmberTheme.pauseModeTint : EmberTheme.playModeTint,
+                isActive: isPlaying || isPaused,
+                onPressed: () {
+                  if (isPlaying) {
+                    engine.pause();
+                  } else {
+                    engine.play();
+                  }
+                },
+              ),
+              const SizedBox(width: 2),
+              _buildTransportBtn(
+                icon: Icons.skip_next_rounded,
+                tooltip: 'Step 1 Frame',
+                color: EmberTheme.textSecondary,
+                isActive: false,
+                onPressed: () => engine.step(),
+              ),
+              const SizedBox(width: 2),
+              _buildTransportBtn(
+                icon: Icons.stop_rounded,
+                tooltip: 'Stop & Reset Scene',
+                color: playState != PlayState.stopped ? EmberTheme.accentRed : EmberTheme.textMuted,
+                isActive: playState != PlayState.stopped,
+                onPressed: playState != PlayState.stopped ? () => engine.stop() : null,
+              ),
+            ],
+          ),
+        ),
+
+        const SizedBox(width: 8),
+
+        // 2D / 3D Mode Switcher
+        Container(
+          height: 28,
+          padding: const EdgeInsets.all(2),
+          decoration: BoxDecoration(
+            color: EmberTheme.surfaceInput,
+            borderRadius: BorderRadius.circular(EmberTheme.radiusSm),
+            border: Border.all(color: EmberTheme.borderSubtle),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _buildModeBtn(
+                label: '2D (Flame)',
+                isSelected: is2D,
+                accentColor: EmberTheme.accentFlame,
+                onPressed: () => engine.setMode(EngineMode.twoD),
+              ),
+              const SizedBox(width: 2),
+              _buildModeBtn(
+                label: '3D Native',
+                isSelected: !is2D,
+                accentColor: EmberTheme.accentEmber,
+                onPressed: () => engine.setMode(EngineMode.threeD),
+              ),
+            ],
+          ),
+        ),
+
+        // 3D Gizmos (W, E, R)
+        if (!is2D) ...[
+          const SizedBox(width: 8),
           Container(
-            height: 26,
+            height: 28,
             padding: const EdgeInsets.all(2),
             decoration: BoxDecoration(
-              color: EmberTheme.surfaceCard,
-              borderRadius: BorderRadius.circular(4),
+              color: EmberTheme.surfaceInput,
+              borderRadius: BorderRadius.circular(EmberTheme.radiusSm),
               border: Border.all(color: EmberTheme.borderSubtle),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                _buildModeBtn(
-                  label: '2D (Flame)',
-                  isSelected: is2D,
-                  accentColor: EmberTheme.accentFlame,
-                  onPressed: () => engine.setMode(EngineMode.twoD),
-                ),
-                _buildModeBtn(
-                  label: '3D Native',
-                  isSelected: !is2D,
-                  accentColor: EmberTheme.accentEmber,
-                  onPressed: () => engine.setMode(EngineMode.threeD),
-                ),
+                _buildGizmoBtn('W', Icons.open_with, GizmoType.translate, 'Translate (W)', accent),
+                const SizedBox(width: 2),
+                _buildGizmoBtn('E', Icons.rotate_right, GizmoType.rotate, 'Rotate (E)', accent),
+                const SizedBox(width: 2),
+                _buildGizmoBtn('R', Icons.aspect_ratio, GizmoType.scale, 'Scale (R)', accent),
               ],
             ),
           ),
+        ],
+      ],
+    );
+  }
 
-          // 5. Gizmo Selector (in 3D Mode)
-          if (!is2D) ...[
-            const SizedBox(width: 12),
-            Container(
+  Widget _buildRightCluster({
+    required bool is2D,
+    required Color accent,
+    required bool showCtrlK,
+    required bool showTouch,
+    required bool showStatusPill,
+    required bool showPower,
+  }) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // Command Palette Pill
+        Tooltip(
+          message: 'Command Palette (Ctrl+K)',
+          child: InkWell(
+            onTap: onOpenCommandPalette,
+            borderRadius: BorderRadius.circular(EmberTheme.radiusSm),
+            child: Container(
               height: 26,
-              padding: const EdgeInsets.all(2),
+              padding: EdgeInsets.symmetric(horizontal: showCtrlK ? 8 : 6),
               decoration: BoxDecoration(
-                color: EmberTheme.surfaceCard,
-                borderRadius: BorderRadius.circular(4),
+                color: EmberTheme.surfaceInput,
+                borderRadius: BorderRadius.circular(EmberTheme.radiusSm),
                 border: Border.all(color: EmberTheme.borderSubtle),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  _buildGizmoBtn('W', Icons.open_with, GizmoType.translate, 'Translate (W)'),
-                  _buildGizmoBtn('E', Icons.rotate_right, GizmoType.rotate, 'Rotate (E)'),
-                  _buildGizmoBtn('R', Icons.aspect_ratio, GizmoType.scale, 'Scale (R)'),
-                ],
-              ),
-            ),
-          ],
-
-          const Spacer(),
-
-          // 6. Command Palette Button
-          Tooltip(
-            message: 'Command Palette (Ctrl+K)',
-            child: InkWell(
-              onTap: onOpenCommandPalette,
-              borderRadius: BorderRadius.circular(4),
-              child: Container(
-                height: 24,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                decoration: BoxDecoration(
-                  color: EmberTheme.surfaceCard,
-                  borderRadius: BorderRadius.circular(4),
-                  border: Border.all(color: EmberTheme.borderSubtle),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.search, size: 13, color: EmberTheme.textSecondary),
-                    // Narrow windows: icon only (the tooltip still names the shortcut)
-                    if (MediaQuery.sizeOf(context).width >= 1500) ...const [
-                      SizedBox(width: 4),
-                      Text(
+                  const Icon(Icons.search, size: 13, color: EmberTheme.textSecondary),
+                  if (showCtrlK) ...[
+                    const SizedBox(width: 5),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                      decoration: BoxDecoration(
+                        color: EmberTheme.surfaceCard,
+                        borderRadius: BorderRadius.circular(3),
+                        border: Border.all(color: EmberTheme.borderSubtle),
+                      ),
+                      child: const Text(
                         'Ctrl+K',
                         style: TextStyle(
-                          fontSize: 10,
+                          fontSize: 9.5,
                           fontFamily: 'monospace',
                           color: EmberTheme.textMuted,
                         ),
                       ),
-                    ],
+                    ),
                   ],
-                ),
+                ],
               ),
             ),
           ),
+        ),
 
-          const SizedBox(width: 8),
+        const SizedBox(width: 6),
 
-          // 6b. Undo / Redo (scene edits)
-          if (onUndo != null) ...[
-            Tooltip(
-              message: 'Undo (Ctrl+Z)',
-              child: IconButton(
-                key: const ValueKey('undo-button'),
-                icon: Icon(Icons.undo, size: 16, color: canUndo ? EmberTheme.textSecondary : EmberTheme.textMuted.withValues(alpha: 0.4)),
-                onPressed: canUndo ? onUndo : null,
-                constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-                padding: EdgeInsets.zero,
-              ),
-            ),
-            Tooltip(
-              message: 'Redo (Ctrl+Y)',
-              child: IconButton(
-                key: const ValueKey('redo-button'),
-                icon: Icon(Icons.redo, size: 16, color: canRedo ? EmberTheme.textSecondary : EmberTheme.textMuted.withValues(alpha: 0.4)),
-                onPressed: canRedo ? onRedo : null,
-                constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-                padding: EdgeInsets.zero,
-              ),
-            ),
-            const SizedBox(width: 4),
-          ],
-
-          // 7. Save Project Button
+        // Undo / Redo (kept as IconButton to preserve widget test contracts)
+        if (onUndo != null) ...[
           Tooltip(
-            message: hasUnsavedChanges ? 'Save Project (Ctrl+S) — unsaved changes' : 'Save Project (Ctrl+S) — all changes saved',
+            message: 'Undo (Ctrl+Z)',
             child: IconButton(
-              key: const ValueKey('save-button'),
-              icon: Badge(
-                isLabelVisible: hasUnsavedChanges,
-                smallSize: 7,
-                backgroundColor: EmberTheme.accentEmber,
-                child: const Icon(Icons.save_outlined, size: 16, color: EmberTheme.textSecondary),
+              key: const ValueKey('undo-button'),
+              icon: Icon(
+                Icons.undo,
+                size: 15,
+                color: canUndo ? EmberTheme.textSecondary : EmberTheme.textMuted.withValues(alpha: 0.4),
               ),
-              onPressed: onSaveScene ?? () {
-                final jsonStr = SceneSerializer.saveSceneToJson(engine.activeScene);
-                engine.log('Saved Scene "${engine.activeScene.name}" (${jsonStr.length} chars)', source: 'Serializer');
-              },
-              constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
+              onPressed: canUndo ? onUndo : null,
+              style: _compactIconButtonStyle(),
+              constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
               padding: EdgeInsets.zero,
             ),
           ),
-
-          // 7b. Export standalone game
-          if (onExportGame != null)
-            Tooltip(
-              message: 'Export Game (standalone build)',
-              child: IconButton(
-                icon: const Icon(Icons.ios_share, size: 15, color: EmberTheme.textSecondary),
-                onPressed: onExportGame,
-                constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-                padding: EdgeInsets.zero,
-              ),
-            ),
-
-          const SizedBox(width: 4),
-
-          // 8. Virtual Touch Controls Toggle (wide windows only; also in the Command Palette)
-          if (onToggleVirtualJoystick != null && MediaQuery.sizeOf(context).width >= 1400)
-            Tooltip(
-              message: showVirtualJoystick ? 'Hide Touch Controls' : 'Show Virtual Touch Controls',
-              child: IconButton(
-                icon: Icon(
-                  Icons.sports_esports_outlined,
-                  size: 16,
-                  color: showVirtualJoystick ? EmberTheme.accentFlame : EmberTheme.textMuted,
-                ),
-                onPressed: onToggleVirtualJoystick,
-                constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-                padding: EdgeInsets.zero,
-              ),
-            ),
-
-          const SizedBox(width: 4),
-
-          // 9. Power Mode Toggle
           Tooltip(
-            message: 'Power Mode: ${engine.powerMode.name} (Click to toggle)',
-            child: InkWell(
-              onTap: () {
-                final nextMode = engine.powerMode == PowerMode.performance60
-                    ? PowerMode.batterySaver30
-                    : (engine.powerMode == PowerMode.batterySaver30 ? PowerMode.uncapped : PowerMode.performance60);
-                engine.setPowerMode(nextMode);
-              },
-              borderRadius: BorderRadius.circular(3),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                decoration: BoxDecoration(
-                  color: engine.powerMode == PowerMode.batterySaver30
-                      ? EmberTheme.accentAmber.withValues(alpha: 0.15)
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(3),
-                ),
-                child: Icon(
-                  engine.powerMode == PowerMode.batterySaver30 ? Icons.battery_saver : Icons.bolt,
-                  size: 15,
-                  color: engine.powerMode == PowerMode.batterySaver30
-                      ? EmberTheme.accentAmber
-                      : EmberTheme.accentGreen,
-                ),
+            message: 'Redo (Ctrl+Y)',
+            child: IconButton(
+              key: const ValueKey('redo-button'),
+              icon: Icon(
+                Icons.redo,
+                size: 15,
+                color: canRedo ? EmberTheme.textSecondary : EmberTheme.textMuted.withValues(alpha: 0.4),
               ),
+              onPressed: canRedo ? onRedo : null,
+              style: _compactIconButtonStyle(),
+              constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+              padding: EdgeInsets.zero,
             ),
           ),
+          const SizedBox(width: 2),
+        ],
 
-          const SizedBox(width: 8),
+        // Save Project Button (kept as IconButton + Badge descendant)
+        Tooltip(
+          message: hasUnsavedChanges
+              ? 'Save Project (Ctrl+S) — unsaved changes'
+              : 'Save Project (Ctrl+S) — all changes saved',
+          child: IconButton(
+            key: const ValueKey('save-button'),
+            icon: Badge(
+              isLabelVisible: hasUnsavedChanges,
+              smallSize: 7,
+              backgroundColor: EmberTheme.accentEmber,
+              child: const Icon(Icons.save_outlined, size: 15, color: EmberTheme.textSecondary),
+            ),
+            onPressed: onSaveScene ??
+                () {
+                  final jsonStr = SceneSerializer.saveSceneToJson(engine.activeScene);
+                  engine.log('Saved Scene "${engine.activeScene.name}" (${jsonStr.length} chars)', source: 'Serializer');
+                },
+            style: _compactIconButtonStyle(),
+            constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+            padding: EdgeInsets.zero,
+          ),
+        ),
 
-          // 10. Performance Status Pill
+        // Export standalone game
+        if (onExportGame != null)
+          EmberIconButton(
+            icon: Icons.ios_share,
+            tooltip: 'Export Game (standalone build)',
+            onPressed: onExportGame,
+            size: 26,
+            iconSize: 14,
+          ),
+
+        // Panel Visibility Toggles
+        if (onToggleHierarchy != null || onToggleInspector != null) ...[
+          _vDivider(margin: 6),
+          if (onToggleHierarchy != null)
+            EmberIconButton(
+              icon: Icons.view_sidebar_outlined,
+              tooltip: showHierarchy ? 'Hide Hierarchy (Ctrl+B)' : 'Show Hierarchy (Ctrl+B)',
+              isActive: showHierarchy,
+              activeColor: accent,
+              onPressed: onToggleHierarchy,
+              size: 26,
+              iconSize: 15,
+            ),
+          if (onToggleInspector != null) ...[
+            const SizedBox(width: 2),
+            Transform.flip(
+              flipX: true,
+              child: EmberIconButton(
+                icon: Icons.view_sidebar_outlined,
+                tooltip: showInspector ? 'Hide Inspector (Ctrl+I)' : 'Show Inspector (Ctrl+I)',
+                isActive: showInspector,
+                activeColor: accent,
+                onPressed: onToggleInspector,
+                size: 26,
+                iconSize: 15,
+              ),
+            ),
+          ],
+        ],
+
+        // Virtual Touch Controls Toggle
+        if (showTouch) ...[
+          const SizedBox(width: 2),
+          EmberIconButton(
+            icon: Icons.sports_esports_outlined,
+            tooltip: showVirtualJoystick ? 'Hide Touch Controls' : 'Show Virtual Touch Controls',
+            isActive: showVirtualJoystick,
+            activeColor: EmberTheme.accentFlame,
+            color: EmberTheme.textMuted,
+            onPressed: onToggleVirtualJoystick,
+            size: 26,
+            iconSize: 15,
+          ),
+        ],
+
+        // Power Mode Toggle
+        if (showPower) ...[
+          const SizedBox(width: 2),
+          EmberIconButton(
+            icon: engine.powerMode == PowerMode.batterySaver30 ? Icons.battery_saver : Icons.bolt,
+            tooltip: 'Power Mode: ${engine.powerMode.name} (Click to toggle)',
+            isActive: engine.powerMode == PowerMode.batterySaver30,
+            activeColor: EmberTheme.accentAmber,
+            color: EmberTheme.accentGreen,
+            size: 26,
+            iconSize: 15,
+            onPressed: () {
+              final nextMode = engine.powerMode == PowerMode.performance60
+                  ? PowerMode.batterySaver30
+                  : (engine.powerMode == PowerMode.batterySaver30 ? PowerMode.uncapped : PowerMode.performance60);
+              engine.setPowerMode(nextMode);
+            },
+          ),
+        ],
+
+        // Performance Status Pill
+        if (showStatusPill) ...[
+          const SizedBox(width: 6),
           StatusPill(
             fps: engine.fps,
             frameTimeMs: engine.frameTimeMs,
             modeName: is2D ? '2D' : '3D',
             entityCount: engine.entityCount,
-            accentColor: is2D ? EmberTheme.accentFlame : EmberTheme.accentEmber,
+            accentColor: accent,
           ),
-
-          const SizedBox(width: 8),
-
-          // 11. Zen / Fullscreen Mode Button
-          Tooltip(
-            message: 'Zen Mode (Tab)',
-            child: IconButton(
-              icon: const Icon(Icons.fullscreen, size: 16, color: EmberTheme.textSecondary),
-              onPressed: onToggleZenMode,
-              constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-              padding: EdgeInsets.zero,
-            ),
-          ),
-
-          if (onOpenDoctor != null) ...[
-            const SizedBox(width: 4),
-            Tooltip(
-              message: 'Ember Doctor & Build Diagnostics',
-              child: IconButton(
-                icon: const Icon(Icons.health_and_safety_outlined, size: 16, color: Colors.greenAccent),
-                onPressed: onOpenDoctor,
-                constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-                padding: EdgeInsets.zero,
-              ),
-            ),
-          ],
-
-          if (onOpenProjectHub != null) ...[
-            const SizedBox(width: 4),
-            Tooltip(
-              message: 'Project Hub',
-              child: IconButton(
-                icon: const Icon(Icons.home_outlined, size: 16, color: EmberTheme.textSecondary),
-                onPressed: onOpenProjectHub,
-                constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-                padding: EdgeInsets.zero,
-              ),
-            ),
-          ],
         ],
+
+        const SizedBox(width: 6),
+
+        // Zen Mode Button
+        EmberIconButton(
+          icon: Icons.fullscreen,
+          tooltip: 'Zen Mode (Tab)',
+          onPressed: onToggleZenMode,
+          size: 26,
+          iconSize: 16,
+        ),
+
+        if (onOpenDoctor != null) ...[
+          const SizedBox(width: 2),
+          EmberIconButton(
+            icon: Icons.health_and_safety_outlined,
+            tooltip: 'Ember Doctor & Build Diagnostics',
+            color: EmberTheme.accentGreen,
+            onPressed: onOpenDoctor,
+            size: 26,
+            iconSize: 15,
+          ),
+        ],
+
+        if (onOpenProjectHub != null) ...[
+          const SizedBox(width: 2),
+          EmberIconButton(
+            icon: Icons.home_outlined,
+            tooltip: 'Project Hub',
+            onPressed: onOpenProjectHub,
+            size: 26,
+            iconSize: 15,
+          ),
+        ],
+      ],
+    );
+  }
+
+  ButtonStyle _compactIconButtonStyle() {
+    return IconButton.styleFrom(
+      hoverColor: EmberTheme.surfaceHover,
+      highlightColor: EmberTheme.surfaceActive,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(EmberTheme.radiusSm),
       ),
+      minimumSize: const Size(26, 26),
+      fixedSize: const Size(26, 26),
+      padding: EdgeInsets.zero,
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+    );
+  }
+
+  Widget _vDivider({double margin = 8}) {
+    return Container(
+      width: 1,
+      height: 16,
+      margin: EdgeInsets.symmetric(horizontal: margin),
+      color: EmberTheme.borderMedium,
     );
   }
 
@@ -447,19 +612,22 @@ class EditorTopBar extends StatelessWidget {
       message: tooltip,
       child: InkWell(
         onTap: onPressed,
-        borderRadius: BorderRadius.circular(3),
-        child: Container(
-          width: 22,
+        borderRadius: BorderRadius.circular(EmberTheme.radiusSm - 1),
+        hoverColor: EmberTheme.surfaceHover,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          width: 24,
           height: 22,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: isActive ? color.withValues(alpha: 0.15) : Colors.transparent,
-            borderRadius: BorderRadius.circular(3),
+            color: isActive ? color.withValues(alpha: 0.22) : Colors.transparent,
+            borderRadius: BorderRadius.circular(EmberTheme.radiusSm - 1),
+            border: isActive ? Border.all(color: color.withValues(alpha: 0.55), width: 1) : null,
           ),
           child: Icon(
             icon,
-            size: 14,
-            color: onPressed == null ? EmberTheme.textMuted : color,
+            size: 15,
+            color: onPressed == null ? EmberTheme.textMuted.withValues(alpha: 0.5) : color,
           ),
         ),
       ),
@@ -474,19 +642,22 @@ class EditorTopBar extends StatelessWidget {
   }) {
     return InkWell(
       onTap: onPressed,
-      borderRadius: BorderRadius.circular(3),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      borderRadius: BorderRadius.circular(EmberTheme.radiusSm - 1),
+      hoverColor: EmberTheme.surfaceHover,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 120),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: isSelected ? accentColor.withValues(alpha: 0.2) : Colors.transparent,
-          borderRadius: BorderRadius.circular(3),
-          border: isSelected ? Border.all(color: accentColor, width: 1) : null,
+          color: isSelected ? accentColor.withValues(alpha: 0.18) : Colors.transparent,
+          borderRadius: BorderRadius.circular(EmberTheme.radiusSm - 1),
+          border: isSelected ? Border.all(color: accentColor.withValues(alpha: 0.8), width: 1) : null,
         ),
         child: Text(
           label,
           style: TextStyle(
-            fontSize: 10,
-            fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+            fontSize: 10.5,
+            fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
             color: isSelected ? accentColor : EmberTheme.textSecondary,
           ),
         ),
@@ -494,18 +665,20 @@ class EditorTopBar extends StatelessWidget {
     );
   }
 
-  Widget _buildGizmoBtn(String keyLabel, IconData icon, GizmoType gizmo, String tooltip) {
+  Widget _buildGizmoBtn(String keyLabel, IconData icon, GizmoType gizmo, String tooltip, Color accent) {
     final isSelected = engine.activeGizmo == gizmo;
     return Tooltip(
       message: tooltip,
       child: InkWell(
         onTap: () => engine.setGizmo(gizmo),
-        borderRadius: BorderRadius.circular(3),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        borderRadius: BorderRadius.circular(EmberTheme.radiusSm - 1),
+        hoverColor: EmberTheme.surfaceHover,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
           decoration: BoxDecoration(
-            color: isSelected ? EmberTheme.accentEmber : Colors.transparent,
-            borderRadius: BorderRadius.circular(3),
+            color: isSelected ? accent : Colors.transparent,
+            borderRadius: BorderRadius.circular(EmberTheme.radiusSm - 1),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
@@ -514,10 +687,9 @@ class EditorTopBar extends StatelessWidget {
               const SizedBox(width: 3),
               Text(
                 keyLabel,
-                style: TextStyle(
+                style: EmberTheme.monoSmallStyle.copyWith(
                   fontSize: 10,
-                  fontFamily: 'monospace',
-                  fontWeight: FontWeight.bold,
+                  fontWeight: FontWeight.w700,
                   color: isSelected ? Colors.white : EmberTheme.textMuted,
                 ),
               ),

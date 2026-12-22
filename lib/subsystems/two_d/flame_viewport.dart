@@ -8,7 +8,9 @@ import '../../core/engine_loop.dart';
 import '../../core/event_bus.dart';
 import '../../core/input.dart';
 import '../../core/transform2d.dart';
+import '../../editor/theme/ember_theme.dart';
 import '../../editor/tile_brush.dart';
+import '../../editor/ui_primitives/compact_controls.dart';
 import '../physics/character_controller2d.dart';
 import 'camera2d.dart';
 import 'flame_components.dart';
@@ -349,9 +351,16 @@ class _FlameViewportWidgetState extends State<FlameViewportWidget> {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
             decoration: BoxDecoration(
-              color: const Color(0xFF18191E).withValues(alpha: 0.85),
-              borderRadius: BorderRadius.circular(6),
-              border: Border.all(color: const Color(0xFF2C2E38)),
+              color: EmberTheme.surfaceElevated.withValues(alpha: 0.92),
+              borderRadius: BorderRadius.circular(EmberTheme.radiusMd),
+              border: Border.all(color: EmberTheme.borderMedium),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.35),
+                  blurRadius: 10,
+                  offset: const Offset(0, 3),
+                ),
+              ],
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -359,28 +368,30 @@ class _FlameViewportWidgetState extends State<FlameViewportWidget> {
                 // Zoom Readout
                 Text(
                   '${(_game.zoom * 100).toInt()}%',
-                  style: const TextStyle(
-                    color: Color(0xFF00F5D4),
+                  style: EmberTheme.monoSmallStyle.copyWith(
+                    color: EmberTheme.accentFlame,
                     fontSize: 11,
-                    fontFamily: 'monospace',
-                    fontWeight: FontWeight.bold,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
                 const SizedBox(width: 8),
-                Container(width: 1, height: 14, color: const Color(0xFF2C2E38)),
+                Container(width: 1, height: 14, color: EmberTheme.borderMedium),
                 const SizedBox(width: 8),
 
                 // Grid Snap Selector
-                const Text(
+                Text(
                   'Snap:',
-                  style: TextStyle(color: Color(0xFF94A3B8), fontSize: 11),
+                  style: EmberTheme.labelStyle.copyWith(fontWeight: FontWeight.w500),
                 ),
                 const SizedBox(width: 4),
                 DropdownButtonHideUnderline(
                   child: DropdownButton<double>(
                     value: _game.gridSnap,
-                    dropdownColor: const Color(0xFF22242B),
-                    style: const TextStyle(color: Colors.white, fontSize: 11, fontFamily: 'monospace'),
+                    dropdownColor: EmberTheme.surfaceElevated,
+                    style: EmberTheme.monoSmallStyle.copyWith(
+                      color: EmberTheme.textPrimary,
+                      fontSize: 11,
+                    ),
                     isDense: true,
                     items: const [
                       DropdownMenuItem(value: 8.0, child: Text('8px')),
@@ -396,51 +407,54 @@ class _FlameViewportWidgetState extends State<FlameViewportWidget> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                Container(width: 1, height: 14, color: const Color(0xFF2C2E38)),
+                Container(width: 1, height: 14, color: EmberTheme.borderMedium),
                 const SizedBox(width: 4),
 
                 // Grid Toggle
-                IconButton(
-                  icon: Icon(
-                    _game.showGrid ? Icons.grid_on : Icons.grid_off,
-                    size: 14,
-                    color: _game.showGrid ? const Color(0xFF00F5D4) : const Color(0xFF64748B),
-                  ),
+                EmberIconButton(
+                  icon: _game.showGrid ? Icons.grid_on : Icons.grid_off,
                   tooltip: 'Toggle Grid',
+                  isActive: _game.showGrid,
+                  activeColor: EmberTheme.accentFlame,
+                  color: EmberTheme.textMuted,
+                  size: 24,
+                  iconSize: 14,
                   onPressed: () => setState(() => _game.showGrid = !_game.showGrid),
-                  constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-                  padding: EdgeInsets.zero,
                 ),
+                const SizedBox(width: 2),
 
                 // Hitbox Toggle
-                IconButton(
-                  icon: Icon(
-                    _game.showHitboxes ? Icons.check_box_outline_blank : Icons.check_box_outline_blank_outlined,
-                    size: 14,
-                    color: _game.showHitboxes ? const Color(0xFF22C55E) : const Color(0xFF64748B),
-                  ),
+                EmberIconButton(
+                  icon: _game.showHitboxes ? Icons.check_box_outline_blank : Icons.check_box_outline_blank_outlined,
                   tooltip: 'Toggle Hitboxes',
+                  isActive: _game.showHitboxes,
+                  activeColor: EmberTheme.accentGreen,
+                  color: EmberTheme.textMuted,
+                  size: 24,
+                  iconSize: 14,
                   onPressed: () => setState(() => _game.showHitboxes = !_game.showHitboxes),
-                  constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-                  padding: EdgeInsets.zero,
                 ),
+                const SizedBox(width: 2),
 
                 // Focus on selected (F)
-                IconButton(
-                  icon: const Icon(Icons.center_focus_strong, size: 14, color: Color(0xFF94A3B8)),
+                EmberIconButton(
+                  icon: Icons.center_focus_strong,
                   tooltip: 'Focus Selected (F)',
+                  color: EmberTheme.textSecondary,
+                  size: 24,
+                  iconSize: 14,
                   onPressed: _focusSelected,
-                  constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-                  padding: EdgeInsets.zero,
                 ),
+                const SizedBox(width: 2),
 
                 // Reset Camera
-                IconButton(
-                  icon: const Icon(Icons.refresh, size: 14, color: Color(0xFF94A3B8)),
+                EmberIconButton(
+                  icon: Icons.refresh,
                   tooltip: 'Reset Viewport',
+                  color: EmberTheme.textSecondary,
+                  size: 24,
+                  iconSize: 14,
                   onPressed: _resetCamera,
-                  constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-                  padding: EdgeInsets.zero,
                 ),
               ],
             ),
@@ -452,19 +466,22 @@ class _FlameViewportWidgetState extends State<FlameViewportWidget> {
           bottom: 12,
           right: 12,
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
             decoration: BoxDecoration(
-              color: const Color(0xFF18191E).withValues(alpha: 0.85),
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(color: const Color(0xFF2C2E38)),
+              color: EmberTheme.surfaceElevated.withValues(alpha: 0.92),
+              borderRadius: BorderRadius.circular(EmberTheme.radiusMd),
+              border: Border.all(color: EmberTheme.borderMedium),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.35),
+                  blurRadius: 10,
+                  offset: const Offset(0, 3),
+                ),
+              ],
             ),
             child: Text(
               'X: ${worldMouse.x.round()}  Y: ${worldMouse.y.round()}',
-              style: const TextStyle(
-                color: Color(0xFF94A3B8),
-                fontSize: 11,
-                fontFamily: 'monospace',
-              ),
+              style: EmberTheme.monoSmallStyle.copyWith(fontSize: 11),
             ),
           ),
         ),

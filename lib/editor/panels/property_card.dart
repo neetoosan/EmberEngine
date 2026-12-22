@@ -6,6 +6,7 @@ import '../../core/transform2d.dart';
 import '../theme/ember_theme.dart';
 import '../ui_primitives/anchor_selector.dart';
 import '../ui_primitives/compact_accordion.dart';
+import '../ui_primitives/compact_controls.dart';
 import '../ui_primitives/scrubbable_field.dart';
 import '../ui_primitives/vector2_field.dart';
 
@@ -18,6 +19,9 @@ class GenericComponentCard extends StatelessWidget {
 
   /// Called after any edit so the panel can rebuild.
   final VoidCallback onChanged;
+
+  /// Optional callback to remove this component from its entity.
+  final VoidCallback? onRemove;
 
   /// Overrides the title and the properties shown (default: all of them).
   final String? title;
@@ -39,6 +43,7 @@ class GenericComponentCard extends StatelessWidget {
     super.key,
     required this.component,
     required this.onChanged,
+    this.onRemove,
     this.icon = Icons.tune,
     this.title,
     this.properties,
@@ -61,6 +66,7 @@ class GenericComponentCard extends StatelessWidget {
         component.enabled = val;
         onChanged();
       },
+      onRemove: onRemove,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -69,12 +75,15 @@ class GenericComponentCard extends StatelessWidget {
             ignoring: readOnly,
             child: Opacity(
               opacity: readOnly ? 0.55 : 1,
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                for (final p in props) ...[
-                  _buildProperty(p),
-                  const SizedBox(height: 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final p in props) ...[
+                    _buildProperty(p),
+                    const SizedBox(height: 6),
+                  ],
                 ],
-              ]),
+              ),
             ),
           ),
           if (moreProperties.isNotEmpty)
@@ -86,12 +95,15 @@ class GenericComponentCard extends StatelessWidget {
                 ignoring: readOnly,
                 child: Opacity(
                   opacity: readOnly ? 0.55 : 1,
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    for (final p in moreProperties) ...[
-                      _buildProperty(p),
-                      const SizedBox(height: 6),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (final p in moreProperties) ...[
+                        _buildProperty(p),
+                        const SizedBox(height: 6),
+                      ],
                     ],
-                  ]),
+                  ),
                 ),
               ),
             ),
@@ -103,7 +115,10 @@ class GenericComponentCard extends StatelessWidget {
 
   Widget _label(InspectableProperty p) => Tooltip(
         message: p.tooltip ?? '',
-        child: Text('${p.label}:', style: const TextStyle(fontSize: 11, color: EmberTheme.textSecondary)),
+        child: Text(
+          '${p.label}:',
+          style: const TextStyle(fontSize: 11, color: EmberTheme.textSecondary),
+        ),
       );
 
   void _set(InspectableProperty p, Object? value) {
@@ -137,13 +152,11 @@ class GenericComponentCard extends StatelessWidget {
         return Row(
           children: [
             Expanded(child: _label(p)),
-            SizedBox(
-              height: 24,
-              child: Checkbox(
-                value: value as bool,
-                activeColor: EmberTheme.accentFlame,
-                onChanged: (v) => _set(p, v ?? false),
-              ),
+            EmberCheckbox(
+              value: value as bool,
+              activeColor: EmberTheme.accentFlame,
+              semanticLabel: p.label,
+              onChanged: (v) => _set(p, v),
             ),
           ],
         );
@@ -156,11 +169,22 @@ class GenericComponentCard extends StatelessWidget {
           describe: p.hasDescription ? (v) => p.describeValue(v) ?? '' : null,
         );
       case InspectableType.color:
-        return Row(
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _label(p),
-            const Spacer(),
-            ColorSwatchPicker(current: value as Color, onSelected: (c) => _set(p, c)),
+            Row(
+              children: [
+                _label(p),
+                const Spacer(),
+                _HexBadge(color: value as Color),
+              ],
+            ),
+            const SizedBox(height: 5),
+            ColorSwatchPicker(
+              current: value,
+              showHex: false,
+              onSelected: (c) => _set(p, c),
+            ),
           ],
         );
       case InspectableType.vector2:
@@ -175,13 +199,19 @@ class GenericComponentCard extends StatelessWidget {
           children: [
             _label(p),
             const Spacer(),
-            FlameAnchorSelector(currentAnchor: value as EmberAnchor, onSelected: (a) => _set(p, a)),
+            FlameAnchorSelector(
+              currentAnchor: value as EmberAnchor,
+              onSelected: (a) => _set(p, a),
+            ),
           ],
         );
       case InspectableType.options:
         return _buildOptions(p, value);
       default:
-        return Text('${p.label}: $value', style: const TextStyle(fontSize: 11, color: EmberTheme.textMuted));
+        return Text(
+          '${p.label}: $value',
+          style: const TextStyle(fontSize: 11, color: EmberTheme.textMuted),
+        );
     }
   }
 
@@ -190,35 +220,119 @@ class GenericComponentCard extends StatelessWidget {
     // Enum-valued options are shown read-only here (the setter needs the enum type).
     if (value is! String || options.isEmpty) {
       final shown = value is Enum ? value.name : '$value';
-      return Row(children: [_label(p), const Spacer(), Text(shown, style: const TextStyle(fontSize: 11))]);
+      return Row(
+        children: [
+          _label(p),
+          const Spacer(),
+          Text(shown, style: const TextStyle(fontSize: 11, color: EmberTheme.textPrimary)),
+        ],
+      );
     }
     return Row(
       children: [
-        _label(p),
-        const Spacer(),
-        DropdownButton<String>(
-          value: options.contains(value) ? value : null,
-          hint: Text(value.isEmpty ? '(none)' : value, style: const TextStyle(fontSize: 11)),
-          dropdownColor: EmberTheme.surfaceCard,
-          underline: const SizedBox.shrink(),
-          isDense: true,
-          style: const TextStyle(fontSize: 11, color: EmberTheme.textPrimary),
-          items: options.map((o) => DropdownMenuItem(value: o, child: Text(o))).toList(),
-          onChanged: (v) {
-            if (v != null) _set(p, v);
-          },
+        Flexible(
+          child: Tooltip(
+            message: p.tooltip ?? '',
+            child: Text(
+              '${p.label}:',
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 11,
+                color: EmberTheme.textSecondary,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: EmberDropdownPill<String>(
+            isExpanded: true,
+            value: options.contains(value) ? value : null,
+            hint: Text(
+              value.isEmpty ? '(none)' : value,
+              style: const TextStyle(fontSize: 11, color: EmberTheme.textMuted),
+              overflow: TextOverflow.ellipsis,
+            ),
+            items: options
+                .map(
+                  (o) => DropdownMenuItem(
+                    value: o,
+                    child: Text(o, overflow: TextOverflow.ellipsis),
+                  ),
+                )
+                .toList(),
+            onChanged: (v) {
+              if (v != null) _set(p, v);
+            },
+          ),
         ),
       ],
     );
   }
 }
 
-/// Small palette of common colours.
+/// Compact monospace `#RRGGBB` readout with a miniature color preview dot.
+class _HexBadge extends StatelessWidget {
+  final Color color;
+  const _HexBadge({required this.color});
+
+  static String formatHex(Color color) {
+    final rgb = color.toARGB32() & 0x00FFFFFF;
+    return '#${rgb.toRadixString(16).toUpperCase().padLeft(6, '0')}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+      decoration: BoxDecoration(
+        color: EmberTheme.surfaceInput,
+        borderRadius: BorderRadius.circular(3),
+        border: Border.all(color: EmberTheme.borderSubtle),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(
+              color: color,
+              borderRadius: BorderRadius.circular(2),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.2),
+                width: 0.5,
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+          Text(
+            formatHex(color),
+            style: EmberTheme.monoSmallStyle.copyWith(
+              fontSize: 9.5,
+              color: EmberTheme.textSecondary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Small palette of common colours with hover rings and compact hex readout.
 class ColorSwatchPicker extends StatelessWidget {
   final Color current;
   final ValueChanged<Color> onSelected;
+  final List<Color>? palette;
+  final bool showHex;
 
-  const ColorSwatchPicker({super.key, required this.current, required this.onSelected});
+  const ColorSwatchPicker({
+    super.key,
+    required this.current,
+    required this.onSelected,
+    this.palette,
+    this.showHex = true,
+  });
 
   static const colors = [
     Color(0xFFFFFFFF),
@@ -235,26 +349,87 @@ class ColorSwatchPicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Wrap(
-      spacing: 3,
+    final swatches = palette ?? colors;
+    final wrap = Wrap(
+      spacing: 4,
+      runSpacing: 4,
       children: [
-        for (final c in colors)
-          GestureDetector(
+        for (final c in swatches)
+          _ColorSwatchTile(
+            color: c,
+            isSelected: c.toARGB32() == current.toARGB32(),
             onTap: () => onSelected(c),
-            child: Container(
-              width: 14,
-              height: 14,
+          ),
+      ],
+    );
+
+    if (!showHex) return wrap;
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Flexible(child: wrap),
+        const SizedBox(width: 6),
+        _HexBadge(color: current),
+      ],
+    );
+  }
+}
+
+class _ColorSwatchTile extends StatefulWidget {
+  final Color color;
+  final bool isSelected;
+  final VoidCallback onTap;
+
+  const _ColorSwatchTile({
+    required this.color,
+    required this.isSelected,
+    required this.onTap,
+  });
+
+  @override
+  State<_ColorSwatchTile> createState() => _ColorSwatchTileState();
+}
+
+class _ColorSwatchTileState extends State<_ColorSwatchTile> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final hex = _HexBadge.formatHex(widget.color);
+    return Tooltip(
+      message: hex,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          onTap: widget.onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 110),
+            width: 16,
+            height: 16,
+            padding: const EdgeInsets.all(1.5),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(4),
+              border: Border.all(
+                color: widget.isSelected
+                    ? Colors.white
+                    : (_hovered
+                        ? EmberTheme.accentFlame.withValues(alpha: 0.85)
+                        : EmberTheme.borderSubtle),
+                width: widget.isSelected ? 1.5 : 1,
+              ),
+            ),
+            child: DecoratedBox(
               decoration: BoxDecoration(
-                color: c,
-                borderRadius: BorderRadius.circular(3),
-                border: Border.all(
-                  color: c.toARGB32() == current.toARGB32() ? EmberTheme.accentFlame : EmberTheme.borderMedium,
-                  width: 1.5,
-                ),
+                color: widget.color,
+                borderRadius: BorderRadius.circular(2),
               ),
             ),
           ),
-      ],
+        ),
+      ),
     );
   }
 }
@@ -280,7 +455,8 @@ class _StringPropertyField extends StatefulWidget {
 }
 
 class _StringPropertyFieldState extends State<_StringPropertyField> {
-  late final TextEditingController _controller = TextEditingController(text: widget.value);
+  late final TextEditingController _controller =
+      TextEditingController(text: widget.value);
   final FocusNode _focus = FocusNode();
 
   @override
@@ -294,7 +470,9 @@ class _StringPropertyFieldState extends State<_StringPropertyField> {
   @override
   void didUpdateWidget(covariant _StringPropertyField oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!_focus.hasFocus && widget.value != _controller.text) _controller.text = widget.value;
+    if (!_focus.hasFocus && widget.value != _controller.text) {
+      _controller.text = widget.value;
+    }
   }
 
   @override
@@ -318,19 +496,33 @@ class _StringPropertyFieldState extends State<_StringPropertyField> {
       onChanged: describe == null ? null : (_) => setState(() {}),
       minLines: widget.multiline ? 3 : 1,
       maxLines: widget.multiline ? 10 : 1,
-      keyboardType: widget.multiline ? TextInputType.multiline : TextInputType.text,
+      keyboardType:
+          widget.multiline ? TextInputType.multiline : TextInputType.text,
       style: const TextStyle(fontSize: 11, color: EmberTheme.textPrimary),
       decoration: InputDecoration(
         isDense: true,
         labelText: widget.label,
         helperText: describe?.call(_controller.text),
-        helperStyle: const TextStyle(fontSize: 10, color: EmberTheme.textSecondary),
+        helperStyle:
+            const TextStyle(fontSize: 10, color: EmberTheme.textSecondary),
         helperMaxLines: 3,
-        labelStyle: const TextStyle(fontSize: 11, color: EmberTheme.textSecondary),
+        labelStyle:
+            const TextStyle(fontSize: 11, color: EmberTheme.textSecondary),
         filled: true,
-        fillColor: EmberTheme.surfaceCard,
+        fillColor: EmberTheme.surfaceInput,
         contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-        border: OutlineInputBorder(borderRadius: BorderRadius.circular(4), borderSide: BorderSide.none),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(EmberTheme.radiusSm),
+          borderSide: const BorderSide(color: EmberTheme.borderSubtle),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(EmberTheme.radiusSm),
+          borderSide: const BorderSide(color: EmberTheme.borderSubtle),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(EmberTheme.radiusSm),
+          borderSide: const BorderSide(color: EmberTheme.accentEmber),
+        ),
       ),
     );
   }
@@ -350,17 +542,29 @@ class _CollapsibleState extends State<_Collapsible> {
   bool _open = false;
 
   @override
-  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+  Widget build(BuildContext context) =>
+      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () => setState(() => _open = !_open),
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 4),
             child: Row(children: [
-              Icon(_open ? Icons.expand_more : Icons.chevron_right, size: 14, color: EmberTheme.textSecondary),
+              Icon(
+                _open ? Icons.expand_more : Icons.chevron_right,
+                size: 14,
+                color: EmberTheme.textSecondary,
+              ),
               const SizedBox(width: 4),
               Flexible(
-                child: Text(widget.title, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: EmberTheme.textSecondary)),
+                child: Text(
+                  widget.title,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    color: EmberTheme.textSecondary,
+                  ),
+                ),
               ),
             ]),
           ),

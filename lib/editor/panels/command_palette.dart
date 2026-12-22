@@ -76,8 +76,12 @@ class CommandPaletteDialog extends StatefulWidget {
 class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
   final TextEditingController _queryController = TextEditingController();
   final FocusNode _focusNode = FocusNode();
+  final ScrollController _scrollController = ScrollController();
   int _selectedIndex = 0;
   late List<PaletteCommand> _allCommands;
+
+  static const double _itemExtent = 34.0;
+  static const double _listPaddingTop = 6.0;
 
   @override
   void initState() {
@@ -92,7 +96,30 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
   void dispose() {
     _queryController.dispose();
     _focusNode.dispose();
+    _scrollController.dispose();
     super.dispose();
+  }
+
+  void _scrollToSelected() {
+    if (!_scrollController.hasClients) return;
+    final itemTop = _listPaddingTop + _selectedIndex * _itemExtent;
+    final itemBottom = itemTop + _itemExtent;
+    final offset = _scrollController.offset;
+    final viewportHeight = _scrollController.position.viewportDimension;
+    final maxExtent = _scrollController.position.maxScrollExtent;
+    if (itemTop < offset) {
+      _scrollController.animateTo(
+        itemTop.clamp(0.0, maxExtent),
+        duration: const Duration(milliseconds: 90),
+        curve: Curves.easeOut,
+      );
+    } else if (itemBottom > offset + viewportHeight) {
+      _scrollController.animateTo(
+        (itemBottom - viewportHeight).clamp(0.0, maxExtent),
+        duration: const Duration(milliseconds: 90),
+        curve: Curves.easeOut,
+      );
+    }
   }
 
   late final BuildContext _hostContext;
@@ -460,10 +487,12 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
     if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
       if (list.isNotEmpty) {
         setState(() => _selectedIndex = (_selectedIndex + 1) % list.length);
+        WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToSelected());
       }
     } else if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
       if (list.isNotEmpty) {
         setState(() => _selectedIndex = (_selectedIndex - 1 + list.length) % list.length);
+        WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToSelected());
       }
     } else if (event.logicalKey == LogicalKeyboardKey.enter) {
       _executeSelected();
@@ -472,9 +501,61 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
     }
   }
 
+  Widget _buildHighlightedTitle(String title, String query, bool isSelected) {
+    final baseStyle = TextStyle(
+      fontSize: 12,
+      fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
+      color: isSelected ? Colors.white : EmberTheme.textPrimary,
+    );
+    if (query.isEmpty) {
+      return Text(
+        title,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: baseStyle,
+      );
+    }
+
+    final lowerTitle = title.toLowerCase();
+    final lowerQuery = query.toLowerCase();
+    final spans = <TextSpan>[];
+    var start = 0;
+
+    while (true) {
+      final matchIdx = lowerTitle.indexOf(lowerQuery, start);
+      if (matchIdx == -1) {
+        if (start < title.length) {
+          spans.add(TextSpan(text: title.substring(start), style: baseStyle));
+        }
+        break;
+      }
+      if (matchIdx > start) {
+        spans.add(TextSpan(text: title.substring(start, matchIdx), style: baseStyle));
+      }
+      spans.add(
+        TextSpan(
+          text: title.substring(matchIdx, matchIdx + lowerQuery.length),
+          style: baseStyle.copyWith(
+            color: EmberTheme.accentEmber,
+            fontWeight: FontWeight.w700,
+            backgroundColor: EmberTheme.accentEmber.withValues(alpha: 0.16),
+          ),
+        ),
+      );
+      start = matchIdx + lowerQuery.length;
+    }
+
+    return Text.rich(
+      TextSpan(children: spans),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final filtered = _filteredCommands;
+    final query = _queryController.text.trim();
     if (_selectedIndex >= filtered.length) {
       _selectedIndex = 0;
     }
@@ -486,17 +567,18 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
         child: Material(
           color: Colors.transparent,
           child: Container(
-            width: 520,
-            constraints: const BoxConstraints(maxHeight: 380),
+            width: 540,
+            constraints: const BoxConstraints(maxHeight: 410),
+            clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
-              color: EmberTheme.surfacePanel,
-              borderRadius: BorderRadius.circular(8),
+              color: EmberTheme.surfaceElevated,
+              borderRadius: BorderRadius.circular(EmberTheme.radiusLg),
               border: Border.all(color: EmberTheme.borderHighlight, width: 1),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.5),
-                  blurRadius: 24,
-                  offset: const Offset(0, 8),
+                  color: Colors.black.withValues(alpha: 0.55),
+                  blurRadius: 28,
+                  offset: const Offset(0, 10),
                 ),
               ],
             ),
@@ -505,9 +587,10 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
               children: [
                 // Search Input Header
                 Container(
-                  height: 44,
+                  height: 46,
                   padding: const EdgeInsets.symmetric(horizontal: 14),
                   decoration: const BoxDecoration(
+                    color: EmberTheme.surfaceElevated,
                     border: Border(bottom: BorderSide(color: EmberTheme.borderMedium, width: 1)),
                   ),
                   child: Row(
@@ -522,23 +605,32 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
                             hintText: 'Type a command or action...',
                             hintStyle: TextStyle(fontSize: 13, color: EmberTheme.textMuted),
                             border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            filled: false,
                             isDense: true,
                           ),
-                          onChanged: (_) => setState(() => _selectedIndex = 0),
+                          onChanged: (_) {
+                            setState(() => _selectedIndex = 0);
+                            if (_scrollController.hasClients) {
+                              _scrollController.jumpTo(0.0);
+                            }
+                          },
                           onSubmitted: (_) => _executeSelected(),
                         ),
                       ),
                       GestureDetector(
                         onTap: () => Navigator.of(context).pop(),
                         child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
                           decoration: BoxDecoration(
-                            color: EmberTheme.surfaceCard,
-                            borderRadius: BorderRadius.circular(3),
+                            color: EmberTheme.surfaceInput,
+                            borderRadius: BorderRadius.circular(EmberTheme.radiusSm),
+                            border: Border.all(color: EmberTheme.borderSubtle),
                           ),
                           child: const Text(
                             'ESC to close',
-                            style: TextStyle(fontSize: 9, color: EmberTheme.textMuted),
+                            style: TextStyle(fontSize: 9.5, color: EmberTheme.textMuted),
                           ),
                         ),
                       ),
@@ -557,8 +649,9 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
                           ),
                         )
                       : ListView.builder(
+                          controller: _scrollController,
                           shrinkWrap: true,
-                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          padding: const EdgeInsets.symmetric(vertical: _listPaddingTop),
                           itemCount: filtered.length,
                           itemBuilder: (context, index) {
                             final cmd = filtered[index];
@@ -569,14 +662,23 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
                                 Navigator.of(context).pop();
                                 cmd.onExecute();
                               },
+                              onHover: (hovered) {
+                                if (hovered && _selectedIndex != index) {
+                                  setState(() => _selectedIndex = index);
+                                }
+                              },
                               child: Container(
                                 height: 32,
                                 margin: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                                 padding: const EdgeInsets.symmetric(horizontal: 10),
                                 decoration: BoxDecoration(
-                                  color: isSelected ? EmberTheme.accentEmber.withValues(alpha: 0.2) : Colors.transparent,
-                                  borderRadius: BorderRadius.circular(4),
-                                  border: isSelected ? Border.all(color: EmberTheme.accentEmber.withValues(alpha: 0.6)) : null,
+                                  color: isSelected
+                                      ? EmberTheme.accentEmber.withValues(alpha: 0.2)
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(EmberTheme.radiusSm),
+                                  border: isSelected
+                                      ? Border.all(color: EmberTheme.accentEmber.withValues(alpha: 0.55))
+                                      : null,
                                 ),
                                 child: Row(
                                   children: [
@@ -587,22 +689,13 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
                                     ),
                                     const SizedBox(width: 8),
                                     Expanded(
-                                      child: Text(
-                                        cmd.title,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
-                                          color: isSelected ? Colors.white : EmberTheme.textPrimary,
-                                        ),
-                                      ),
+                                      child: _buildHighlightedTitle(cmd.title, query, isSelected),
                                     ),
                                     const SizedBox(width: 8),
                                     Container(
                                       padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                                       decoration: BoxDecoration(
-                                        color: EmberTheme.surfaceCard,
+                                        color: EmberTheme.surfaceInput,
                                         borderRadius: BorderRadius.circular(3),
                                       ),
                                       child: Text(
@@ -615,15 +708,14 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
                                       Container(
                                         padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
                                         decoration: BoxDecoration(
-                                          color: EmberTheme.surfaceCard,
+                                          color: EmberTheme.surfaceInput,
                                           borderRadius: BorderRadius.circular(3),
                                           border: Border.all(color: EmberTheme.borderSubtle),
                                         ),
                                         child: Text(
                                           cmd.shortcut!,
-                                          style: const TextStyle(
+                                          style: EmberTheme.monoSmallStyle.copyWith(
                                             fontSize: 9,
-                                            fontFamily: 'monospace',
                                             color: EmberTheme.textSecondary,
                                           ),
                                         ),
@@ -635,6 +727,35 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
                             );
                           },
                         ),
+                ),
+
+                // Bottom Key-Hint Footer
+                Container(
+                  height: 28,
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  decoration: const BoxDecoration(
+                    color: EmberTheme.surfaceInput,
+                    border: Border(top: BorderSide(color: EmberTheme.borderSubtle, width: 1)),
+                  ),
+                  child: Row(
+                    children: [
+                      Text(
+                        '↑↓ Navigate · ↵ Run · Esc Close',
+                        style: EmberTheme.monoSmallStyle.copyWith(
+                          fontSize: 9.5,
+                          color: EmberTheme.textMuted,
+                        ),
+                      ),
+                      const Spacer(),
+                      Text(
+                        '${filtered.length} ${filtered.length == 1 ? 'command' : 'commands'}',
+                        style: EmberTheme.monoSmallStyle.copyWith(
+                          fontSize: 9.5,
+                          color: EmberTheme.textMuted,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),

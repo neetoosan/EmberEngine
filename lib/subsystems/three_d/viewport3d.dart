@@ -10,6 +10,8 @@ import '../../core/game_script.dart';
 import '../../core/input.dart';
 import '../../core/mouse_lock.dart';
 import '../../core/transform3d.dart';
+import '../../editor/theme/ember_theme.dart';
+import '../../editor/ui_primitives/compact_controls.dart';
 import '../physics/character_controller3d.dart';
 import '../ui/ui_widgets.dart';
 import 'camera3d.dart';
@@ -336,9 +338,16 @@ class _Viewport3DWidgetState extends State<Viewport3DWidget> {
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF18191E).withValues(alpha: 0.85),
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: const Color(0xFF2C2E38)),
+                  color: EmberTheme.surfaceElevated.withValues(alpha: 0.92),
+                  borderRadius: BorderRadius.circular(EmberTheme.radiusMd),
+                  border: Border.all(color: EmberTheme.borderMedium),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.35),
+                      blurRadius: 10,
+                      offset: const Offset(0, 3),
+                    ),
+                  ],
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -346,21 +355,22 @@ class _Viewport3DWidgetState extends State<Viewport3DWidget> {
                     // View mode: Lit / Wireframe
                     InkWell(
                       onTap: () => setState(() => _isWireframe = !_isWireframe),
-                      borderRadius: BorderRadius.circular(4),
+                      borderRadius: BorderRadius.circular(EmberTheme.radiusSm),
+                      hoverColor: EmberTheme.surfaceHover,
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
                         child: Row(
                           children: [
                             Icon(
                               _isWireframe ? Icons.blur_linear : Icons.wb_sunny_outlined,
                               size: 13,
-                              color: const Color(0xFF6366F1),
+                              color: EmberTheme.accentEmber,
                             ),
-                            const SizedBox(width: 4),
+                            const SizedBox(width: 5),
                             Text(
                               _isWireframe ? 'Wireframe' : 'Lit (PBR)',
                               style: const TextStyle(
-                                color: Color(0xFFE2E8F0),
+                                color: EmberTheme.textPrimary,
                                 fontSize: 11,
                                 fontWeight: FontWeight.w500,
                               ),
@@ -370,38 +380,41 @@ class _Viewport3DWidgetState extends State<Viewport3DWidget> {
                       ),
                     ),
                     const SizedBox(width: 6),
-                    Container(width: 1, height: 14, color: const Color(0xFF2C2E38)),
-                    const SizedBox(width: 6),
+                    Container(width: 1, height: 14, color: EmberTheme.borderMedium),
+                    const SizedBox(width: 4),
 
                     // Grid Toggle
-                    IconButton(
-                      icon: Icon(
-                        _showGrid ? Icons.grid_on : Icons.grid_off,
-                        size: 14,
-                        color: _showGrid ? const Color(0xFF6366F1) : const Color(0xFF64748B),
-                      ),
+                    EmberIconButton(
+                      icon: _showGrid ? Icons.grid_on : Icons.grid_off,
                       tooltip: 'Toggle 3D Grid',
+                      isActive: _showGrid,
+                      activeColor: EmberTheme.accentEmber,
+                      color: EmberTheme.textMuted,
+                      size: 24,
+                      iconSize: 14,
                       onPressed: () => setState(() => _showGrid = !_showGrid),
-                      constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-                      padding: EdgeInsets.zero,
                     ),
+                    const SizedBox(width: 2),
 
                     // Focus on selected (F)
-                    IconButton(
-                      icon: const Icon(Icons.center_focus_strong, size: 14, color: Color(0xFF94A3B8)),
+                    EmberIconButton(
+                      icon: Icons.center_focus_strong,
                       tooltip: 'Focus Selected (F)',
+                      color: EmberTheme.textSecondary,
+                      size: 24,
+                      iconSize: 14,
                       onPressed: _focusSelected,
-                      constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-                      padding: EdgeInsets.zero,
                     ),
+                    const SizedBox(width: 2),
 
                     // Reset Camera
-                    IconButton(
-                      icon: const Icon(Icons.refresh, size: 14, color: Color(0xFF94A3B8)),
+                    EmberIconButton(
+                      icon: Icons.refresh,
                       tooltip: 'Reset Viewport',
+                      color: EmberTheme.textSecondary,
+                      size: 24,
+                      iconSize: 14,
                       onPressed: _resetCamera,
-                      constraints: const BoxConstraints(minWidth: 24, minHeight: 24),
-                      padding: EdgeInsets.zero,
                     ),
                   ],
                 ),
@@ -415,15 +428,24 @@ class _Viewport3DWidgetState extends State<Viewport3DWidget> {
               child: Container(
                 padding: const EdgeInsets.all(3),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF18191E).withValues(alpha: 0.85),
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: const Color(0xFF2C2E38)),
+                  color: EmberTheme.surfaceElevated.withValues(alpha: 0.92),
+                  borderRadius: BorderRadius.circular(EmberTheme.radiusMd),
+                  border: Border.all(color: EmberTheme.borderMedium),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.35),
+                      blurRadius: 10,
+                      offset: const Offset(0, 3),
+                    ),
+                  ],
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     _buildGizmoButton(GizmoType.translate, Icons.open_with, 'Translate (W)'),
+                    const SizedBox(width: 2),
                     _buildGizmoButton(GizmoType.rotate, Icons.rotate_right, 'Rotate (E)'),
+                    const SizedBox(width: 2),
                     _buildGizmoButton(GizmoType.scale, Icons.aspect_ratio, 'Scale (R)'),
                   ],
                 ),
@@ -435,19 +457,22 @@ class _Viewport3DWidgetState extends State<Viewport3DWidget> {
               bottom: 12,
               right: 12,
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                 decoration: BoxDecoration(
-                  color: const Color(0xFF18191E).withValues(alpha: 0.85),
-                  borderRadius: BorderRadius.circular(4),
-                  border: Border.all(color: const Color(0xFF2C2E38)),
+                  color: EmberTheme.surfaceElevated.withValues(alpha: 0.92),
+                  borderRadius: BorderRadius.circular(EmberTheme.radiusMd),
+                  border: Border.all(color: EmberTheme.borderMedium),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.35),
+                      blurRadius: 10,
+                      offset: const Offset(0, 3),
+                    ),
+                  ],
                 ),
                 child: Text(
                   'Dist: ${_cameraController.distance.toStringAsFixed(1)}m',
-                  style: const TextStyle(
-                    color: Color(0xFF94A3B8),
-                    fontSize: 11,
-                    fontFamily: 'monospace',
-                  ),
+                  style: EmberTheme.monoSmallStyle.copyWith(fontSize: 11),
                 ),
               ),
             ),
@@ -460,24 +485,15 @@ class _Viewport3DWidgetState extends State<Viewport3DWidget> {
 
   Widget _buildGizmoButton(GizmoType type, IconData icon, String tooltip) {
     final isSelected = widget.engine.activeGizmo == type;
-    return Tooltip(
-      message: tooltip,
-      child: InkWell(
-        onTap: () => widget.engine.setGizmo(type),
-        borderRadius: BorderRadius.circular(4),
-        child: Container(
-          padding: const EdgeInsets.all(5),
-          decoration: BoxDecoration(
-            color: isSelected ? const Color(0xFF6366F1) : Colors.transparent,
-            borderRadius: BorderRadius.circular(4),
-          ),
-          child: Icon(
-            icon,
-            size: 14,
-            color: isSelected ? Colors.white : const Color(0xFF94A3B8),
-          ),
-        ),
-      ),
+    return EmberIconButton(
+      icon: icon,
+      tooltip: tooltip,
+      isActive: isSelected,
+      activeColor: EmberTheme.accentEmber,
+      color: EmberTheme.textSecondary,
+      size: 24,
+      iconSize: 14,
+      onPressed: () => widget.engine.setGizmo(type),
     );
   }
 }

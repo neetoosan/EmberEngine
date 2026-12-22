@@ -43,14 +43,16 @@ import '../theme/ember_theme.dart';
 import 'property_card.dart';
 import '../ui_primitives/anchor_selector.dart';
 import '../ui_primitives/compact_accordion.dart';
+import '../ui_primitives/compact_controls.dart';
 import '../ui_primitives/scrubbable_field.dart';
 import '../ui_primitives/vector2_field.dart';
 import '../ui_primitives/vector3_field.dart';
 
-/// 300px Right Shelf Inspector Panel.
+/// Right Shelf Inspector Panel (width controlled by [EmberPanelScope], default 300px).
 ///
 /// Provides dynamic property editors for entities and components:
-/// scrubbable vector fields, anchor matrix selector, color pickers, and component adder.
+/// scrubbable vector fields, anchor matrix selector, color pickers, editable tags/layer,
+/// component removal, and component adder.
 class InspectorPanel extends StatefulWidget {
   final EmberEngine engine;
 
@@ -61,19 +63,35 @@ class InspectorPanel extends StatefulWidget {
 }
 
 class _InspectorPanelState extends State<InspectorPanel> {
+  static const List<String> _commonTags = [
+    'player',
+    'enemy',
+    'ground',
+    'coin',
+    'game',
+    'hazard',
+    'goal',
+  ];
+
+  static const String _customTagMenuItem = '\u0000custom_tag';
+  static const String _importImageItem = '\u0000import';
+
   @override
   Widget build(BuildContext context) {
+    final width = EmberPanelScope.maybeOf(context)?.inspectorWidth ?? 300;
     final selected = widget.engine.selectedEntity;
 
     return Container(
-      width: 300,
+      width: width,
       decoration: const BoxDecoration(
         color: EmberTheme.surfacePanel,
         border: Border(
           left: BorderSide(color: EmberTheme.borderMedium, width: 1),
         ),
       ),
-      child: selected == null ? _buildNoSelection() : _buildEntityInspector(selected),
+      child: selected == null
+          ? _buildNoSelection()
+          : _buildEntityInspector(selected),
     );
   }
 
@@ -98,6 +116,51 @@ class _InspectorPanelState extends State<InspectorPanel> {
     );
   }
 
+  String _layerLabel(int layer) => layer == 0 ? 'Default (0)' : 'Layer $layer';
+
+  void _removeComponent(EmberEntity entity, EmberComponent component) {
+    entity.removeComponent(component);
+    setState(() {});
+  }
+
+  Future<void> _showCustomTagDialog(EmberEntity entity) async {
+    final controller = TextEditingController();
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Add Tag'),
+        content: SizedBox(
+          width: 260,
+          child: TextField(
+            controller: controller,
+            autofocus: true,
+            style: const TextStyle(fontSize: 12, color: EmberTheme.textPrimary),
+            decoration: const InputDecoration(
+              hintText: 'e.g. pickup, boss, trigger',
+            ),
+            onSubmitted: (val) => Navigator.of(dialogContext).pop(val),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(controller.text),
+            child: const Text('Add'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (!mounted || result == null) return;
+    final tag = result.trim().toLowerCase();
+    if (tag.isNotEmpty) {
+      setState(() => entity.tags.add(tag));
+    }
+  }
+
   Widget _buildEntityInspector(EmberEntity entity) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -106,6 +169,7 @@ class _InspectorPanelState extends State<InspectorPanel> {
         Container(
           padding: const EdgeInsets.all(10),
           decoration: const BoxDecoration(
+            color: EmberTheme.surfaceElevated,
             border: Border(
               bottom: BorderSide(color: EmberTheme.borderSubtle, width: 1),
             ),
@@ -116,46 +180,39 @@ class _InspectorPanelState extends State<InspectorPanel> {
               Row(
                 children: [
                   // Enabled Checkbox
-                  GestureDetector(
-                    onTap: () => setState(() => entity.enabled = !entity.enabled),
-                    child: Container(
-                      width: 16,
-                      height: 16,
-                      decoration: BoxDecoration(
-                        color: entity.enabled ? EmberTheme.accentGreen : Colors.transparent,
-                        borderRadius: BorderRadius.circular(3),
-                        border: Border.all(
-                          color: entity.enabled ? EmberTheme.accentGreen : EmberTheme.textMuted,
-                        ),
-                      ),
-                      child: entity.enabled
-                          ? const Icon(Icons.check, size: 12, color: Colors.black)
-                          : null,
-                    ),
+                  EmberCheckbox(
+                    value: entity.enabled,
+                    activeColor: EmberTheme.accentGreen,
+                    tooltip: entity.enabled ? 'Disable entity' : 'Enable entity',
+                    onChanged: (val) => setState(() => entity.enabled = val),
                   ),
                   const SizedBox(width: 8),
 
-                  // Name Field
+                  // Name Field (keyed by entity.id so selection switches update immediately)
                   Expanded(
                     child: Container(
                       height: 26,
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      padding: const EdgeInsets.symmetric(horizontal: 7),
                       decoration: BoxDecoration(
-                        color: EmberTheme.surfaceCard,
-                        borderRadius: BorderRadius.circular(4),
+                        color: EmberTheme.surfaceInput,
+                        borderRadius: BorderRadius.circular(EmberTheme.radiusSm),
                         border: Border.all(color: EmberTheme.borderSubtle),
                       ),
                       child: TextFormField(
+                        key: ValueKey('entity-name-${entity.id}'),
                         initialValue: entity.name,
                         style: const TextStyle(
                           fontSize: 12,
-                          fontWeight: FontWeight.bold,
+                          fontWeight: FontWeight.w600,
                           color: EmberTheme.textPrimary,
                         ),
                         decoration: const InputDecoration(
                           isDense: true,
+                          filled: false,
                           border: InputBorder.none,
-                          contentPadding: EdgeInsets.symmetric(vertical: 4),
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          contentPadding: EdgeInsets.symmetric(vertical: 5),
                         ),
                         onChanged: (val) => entity.name = val,
                       ),
@@ -165,46 +222,52 @@ class _InspectorPanelState extends State<InspectorPanel> {
               ),
               const SizedBox(height: 8),
 
-              // Tag & Layer Readout
-              Wrap(
-                spacing: 12,
-                runSpacing: 4,
+              // Layer Dropdown
+              Row(
                 children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Text('Tag:', style: TextStyle(color: EmberTheme.textMuted, fontSize: 10)),
-                      const SizedBox(width: 4),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: EmberTheme.surfaceCard,
-                          borderRadius: BorderRadius.circular(3),
+                  const Text('Layer:', style: EmberTheme.mutedStyle),
+                  const SizedBox(width: 8),
+                  EmberDropdownPill<int>(
+                    value: entity.layer.clamp(0, 7),
+                    items: [
+                      for (int i = 0; i < 8; i++)
+                        DropdownMenuItem<int>(
+                          value: i,
+                          child: Text(_layerLabel(i)),
                         ),
-                        child: Text(
-                          entity.tags.isEmpty ? 'Untagged' : entity.tags.first,
-                          style: const TextStyle(color: EmberTheme.textSecondary, fontSize: 10),
-                        ),
-                      ),
                     ],
+                    onChanged: (val) {
+                      if (val != null) setState(() => entity.layer = val);
+                    },
                   ),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Text('Layer:', style: TextStyle(color: EmberTheme.textMuted, fontSize: 10)),
-                      const SizedBox(width: 4),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: EmberTheme.surfaceCard,
-                          borderRadius: BorderRadius.circular(3),
-                        ),
-                        child: Text(
-                          'Default (${entity.layer})',
-                          style: const TextStyle(color: EmberTheme.textSecondary, fontSize: 10),
-                        ),
-                      ),
-                    ],
+                ],
+              ),
+              const SizedBox(height: 8),
+
+              // Interactive Tags Editor
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.only(top: 4),
+                    child: Text('Tags:', style: EmberTheme.mutedStyle),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Wrap(
+                      spacing: 4,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        for (final tag in entity.tags)
+                          _RemovableTagChip(
+                            tag: tag,
+                            onRemove: () =>
+                                setState(() => entity.tags.remove(tag)),
+                          ),
+                        _buildAddTagButton(entity),
+                      ],
+                    ),
                   ),
                 ],
               ),
@@ -217,74 +280,121 @@ class _InspectorPanelState extends State<InspectorPanel> {
           child: ListView(
             padding: const EdgeInsets.all(8),
             children: [
-              // Transform 3D Card
+              // Transform 3D Card (non-removable)
               if (entity.hasComponent<Transform3DComponent>())
-                _buildTransform3DCard(entity.getComponent<Transform3DComponent>()!),
+                _buildTransform3DCard(
+                  entity.getComponent<Transform3DComponent>()!,
+                ),
 
-              // Transform 2D Card
+              // Transform 2D Card (non-removable)
               if (entity.hasComponent<Transform2DComponent>())
-                _buildTransform2DCard(entity.getComponent<Transform2DComponent>()!),
+                _buildTransform2DCard(
+                  entity.getComponent<Transform2DComponent>()!,
+                ),
 
               // Mesh Renderer 3D Card
               if (entity.hasComponent<MeshRenderer3DComponent>())
-                _buildMeshRendererCard(entity.getComponent<MeshRenderer3DComponent>()!),
+                _buildMeshRendererCard(
+                  entity,
+                  entity.getComponent<MeshRenderer3DComponent>()!,
+                ),
 
               // Light Card
               if (entity.hasComponent<LightComponent>())
-                _buildLightCard(entity.getComponent<LightComponent>()!),
+                _buildLightCard(
+                  entity,
+                  entity.getComponent<LightComponent>()!,
+                ),
 
               // Camera Card
               if (entity.hasComponent<CameraComponent>())
-                _buildCameraCard(entity.getComponent<CameraComponent>()!),
+                _buildCameraCard(
+                  entity,
+                  entity.getComponent<CameraComponent>()!,
+                ),
 
               // RigidBody 3D Card
               if (entity.hasComponent<RigidBody3DComponent>())
-                _buildRigidBody3DCard(entity.getComponent<RigidBody3DComponent>()!),
+                _buildRigidBody3DCard(
+                  entity,
+                  entity.getComponent<RigidBody3DComponent>()!,
+                ),
 
               // Collider 3D Card
               if (entity.hasComponent<Collider3DComponent>())
-                _buildCollider3DCard(entity.getComponent<Collider3DComponent>()!),
+                _buildCollider3DCard(
+                  entity,
+                  entity.getComponent<Collider3DComponent>()!,
+                ),
 
               // Character Controller 3D Card
               if (entity.hasComponent<CharacterController3DComponent>())
-                _buildCharacterController3DCard(entity.getComponent<CharacterController3DComponent>()!),
+                _buildCharacterController3DCard(
+                  entity,
+                  entity.getComponent<CharacterController3DComponent>()!,
+                ),
 
               // Particle Emitter 3D Card
               if (entity.hasComponent<ParticleEmitter3DComponent>())
-                _buildParticleEmitter3DCard(entity.getComponent<ParticleEmitter3DComponent>()!),
+                _buildParticleEmitter3DCard(
+                  entity,
+                  entity.getComponent<ParticleEmitter3DComponent>()!,
+                ),
 
               // Flame Sprite Card
               if (entity.hasComponent<FlameSpriteComponent>())
-                _buildFlameSpriteCard(entity.getComponent<FlameSpriteComponent>()!),
+                _buildFlameSpriteCard(
+                  entity,
+                  entity.getComponent<FlameSpriteComponent>()!,
+                ),
 
               // Hitbox 2D Card
               if (entity.hasComponent<FlameHitbox2DComponent>())
-                _buildHitbox2DCard(entity.getComponent<FlameHitbox2DComponent>()!),
+                _buildHitbox2DCard(
+                  entity,
+                  entity.getComponent<FlameHitbox2DComponent>()!,
+                ),
 
               // TileMap Card
               if (entity.hasComponent<FlameTileMapComponent>())
-                _buildTileMapCard(entity.getComponent<FlameTileMapComponent>()!),
+                _buildTileMapCard(
+                  entity,
+                  entity.getComponent<FlameTileMapComponent>()!,
+                ),
 
               // Character Controller 2D Card
               if (entity.hasComponent<CharacterController2DComponent>())
-                _buildCharacterController2DCard(entity.getComponent<CharacterController2DComponent>()!),
+                _buildCharacterController2DCard(
+                  entity,
+                  entity.getComponent<CharacterController2DComponent>()!,
+                ),
 
               // Particle Emitter 2D Card
               if (entity.hasComponent<ParticleEmitter2DComponent>())
-                _buildParticleEmitter2DCard(entity.getComponent<ParticleEmitter2DComponent>()!),
+                _buildParticleEmitter2DCard(
+                  entity,
+                  entity.getComponent<ParticleEmitter2DComponent>()!,
+                ),
 
               // Audio Source Card
               if (entity.hasComponent<AudioSourceComponent>())
-                _buildAudioSourceCard(entity.getComponent<AudioSourceComponent>()!),
+                _buildAudioSourceCard(
+                  entity,
+                  entity.getComponent<AudioSourceComponent>()!,
+                ),
 
               // Script Cards (one per script)
               for (final script in entity.getComponents<ScriptComponent>())
-                _buildScriptCard(script),
+                _buildScriptCard(entity, script),
 
               // Every other component (Camera 2D, UI Text, …) gets a generated card
               for (final c in entity.components)
                 if (!_hasCustomCard(c))
-                  GenericComponentCard(component: c, onChanged: () => setState(() {})),
+                  GenericComponentCard(
+                    component: c,
+                    onChanged: () => setState(() {}),
+                    onRemove: () => _removeComponent(entity, c),
+                  ),
 
               const SizedBox(height: 12),
 
@@ -297,12 +407,69 @@ class _InspectorPanelState extends State<InspectorPanel> {
     );
   }
 
+  Widget _buildAddTagButton(EmberEntity entity) {
+    final availableCommon =
+        _commonTags.where((t) => !entity.tags.contains(t)).toList();
+
+    return PopupMenuButton<String>(
+      tooltip: 'Add Tag',
+      color: EmberTheme.surfaceElevated,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(EmberTheme.radiusMd),
+        side: const BorderSide(color: EmberTheme.borderHighlight),
+      ),
+      onSelected: (choice) {
+        if (choice == _customTagMenuItem) {
+          _showCustomTagDialog(entity);
+        } else {
+          setState(() => entity.tags.add(choice));
+        }
+      },
+      itemBuilder: (_) => [
+        for (final tag in availableCommon)
+          PopupMenuItem<String>(
+            value: tag,
+            height: 26,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.label_outline_rounded,
+                  size: 12,
+                  color: EmberTheme.textSecondary,
+                ),
+                const SizedBox(width: 6),
+                Text(tag, style: const TextStyle(fontSize: 11)),
+              ],
+            ),
+          ),
+        if (availableCommon.isNotEmpty) const PopupMenuDivider(height: 1),
+        const PopupMenuItem<String>(
+          value: _customTagMenuItem,
+          height: 28,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.add_rounded, size: 13, color: EmberTheme.accentEmber),
+              SizedBox(width: 6),
+              Text(
+                'Custom tag...',
+                style: TextStyle(fontSize: 11, color: EmberTheme.accentEmber),
+              ),
+            ],
+          ),
+        ),
+      ],
+      child: const _AddTagPill(),
+    );
+  }
+
   Widget _buildTransform3DCard(Transform3DComponent t) {
     return CompactAccordion(
       title: 'Transform 3D',
       icon: Icons.open_with,
       isEnabled: t.enabled,
-      onEnableChanged: (val) => t.enabled = val,
+      onEnableChanged: (val) => setState(() => t.enabled = val),
       child: Column(
         children: [
           Vector3Field(
@@ -335,7 +502,7 @@ class _InspectorPanelState extends State<InspectorPanel> {
       title: 'Transform 2D',
       icon: Icons.transform,
       isEnabled: t.enabled,
-      onEnableChanged: (val) => t.enabled = val,
+      onEnableChanged: (val) => setState(() => t.enabled = val),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -412,50 +579,46 @@ class _InspectorPanelState extends State<InspectorPanel> {
     );
   }
 
-  Widget _buildMeshRendererCard(MeshRenderer3DComponent mr) {
+  Widget _buildMeshRendererCard(
+    EmberEntity entity,
+    MeshRenderer3DComponent mr,
+  ) {
     final mat = mr.material;
 
     return CompactAccordion(
       title: 'Mesh Renderer 3D',
       icon: Icons.view_in_ar,
       isEnabled: mr.enabled,
-      onEnableChanged: (val) => mr.enabled = val,
+      onEnableChanged: (val) => setState(() => mr.enabled = val),
+      onRemove: () => _removeComponent(entity, mr),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Text('Primitive:', style: TextStyle(fontSize: 11, color: EmberTheme.textSecondary)),
+              const Text(
+                'Primitive:',
+                style: TextStyle(fontSize: 11, color: EmberTheme.textSecondary),
+              ),
               const Spacer(),
-              DropdownButtonHideUnderline(
-                child: DropdownButton<MeshPrimitiveType>(
-                  value: mr.primitiveType,
-                  dropdownColor: EmberTheme.surfaceCard,
-                  style: const TextStyle(color: Colors.white, fontSize: 11),
-                  isDense: true,
-                  items: MeshPrimitiveType.values
-                      .map((p) => DropdownMenuItem(value: p, child: Text(p.name)))
-                      .toList(),
-                  onChanged: (val) {
-                    if (val != null) mr.primitiveType = val;
-                  },
-                ),
+              EmberDropdownPill<MeshPrimitiveType>(
+                value: mr.primitiveType,
+                items: MeshPrimitiveType.values
+                    .map((p) => DropdownMenuItem(value: p, child: Text(p.name)))
+                    .toList(),
+                onChanged: (val) {
+                  if (val != null) setState(() => mr.primitiveType = val);
+                },
               ),
             ],
           ),
           const SizedBox(height: 8),
 
           // Color Swatches
-          Row(
-            children: [
-              const Text('Color:', style: TextStyle(fontSize: 11, color: EmberTheme.textSecondary)),
-              const Spacer(),
-              _buildColorPicker(mat.color, (newColor) {
-                mr.material = (mat..color = newColor);
-                setState(() {});
-              }),
-            ],
-          ),
+          _buildColorPicker(mat.color, (newColor) {
+            mr.material = (mat..color = newColor);
+            setState(() {});
+          }),
           const SizedBox(height: 8),
 
           // Roughness & Metallic
@@ -495,11 +658,15 @@ class _InspectorPanelState extends State<InspectorPanel> {
           // Wireframe mode
           Row(
             children: [
-              const Text('Wireframe:', style: TextStyle(fontSize: 11, color: EmberTheme.textSecondary)),
+              const Text(
+                'Wireframe:',
+                style: TextStyle(fontSize: 11, color: EmberTheme.textSecondary),
+              ),
               const Spacer(),
-              Switch(
+              EmberToggleSwitch(
                 value: mat.wireframe,
-                activeTrackColor: EmberTheme.accentEmber,
+                activeColor: EmberTheme.accentEmber,
+                semanticLabel: 'Wireframe',
                 onChanged: (val) {
                   mr.material = (mat..wireframe = val);
                   setState(() {});
@@ -512,23 +679,25 @@ class _InspectorPanelState extends State<InspectorPanel> {
     );
   }
 
-  Widget _buildFlameSpriteCard(FlameSpriteComponent sprite) {
+  Widget _buildFlameSpriteCard(
+    EmberEntity entity,
+    FlameSpriteComponent sprite,
+  ) {
     return CompactAccordion(
       title: 'Flame Sprite',
       icon: Icons.image_outlined,
       isEnabled: sprite.enabled,
-      onEnableChanged: (val) => sprite.enabled = val,
+      onEnableChanged: (val) => setState(() => sprite.enabled = val),
+      onRemove: () => _removeComponent(entity, sprite),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _buildSpriteImagePicker(sprite),
           const SizedBox(height: 8),
-          Row(
-            children: [
-              const Text('Tint:', style: TextStyle(fontSize: 11, color: EmberTheme.textSecondary)),
-              const Spacer(),
-              _buildColorPicker(sprite.tint, (col) => sprite.tint = col),
-            ],
+          _buildColorPicker(
+            sprite.tint,
+            (col) => setState(() => sprite.tint = col),
+            label: 'Tint:',
           ),
           const SizedBox(height: 8),
           ScrubbableField(
@@ -545,11 +714,19 @@ class _InspectorPanelState extends State<InspectorPanel> {
               Expanded(
                 child: Row(
                   children: [
-                    const Text('Flip X:', style: TextStyle(fontSize: 11, color: EmberTheme.textSecondary)),
-                    Checkbox(
+                    const Text(
+                      'Flip X:',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: EmberTheme.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    EmberCheckbox(
                       value: sprite.flipX,
                       activeColor: EmberTheme.accentFlame,
-                      onChanged: (val) => sprite.flipX = val ?? false,
+                      semanticLabel: 'Flip X',
+                      onChanged: (val) => setState(() => sprite.flipX = val),
                     ),
                   ],
                 ),
@@ -557,11 +734,19 @@ class _InspectorPanelState extends State<InspectorPanel> {
               Expanded(
                 child: Row(
                   children: [
-                    const Text('Flip Y:', style: TextStyle(fontSize: 11, color: EmberTheme.textSecondary)),
-                    Checkbox(
+                    const Text(
+                      'Flip Y:',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: EmberTheme.textSecondary,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    EmberCheckbox(
                       value: sprite.flipY,
                       activeColor: EmberTheme.accentFlame,
-                      onChanged: (val) => sprite.flipY = val ?? false,
+                      semanticLabel: 'Flip Y',
+                      onChanged: (val) => setState(() => sprite.flipY = val),
                     ),
                   ],
                 ),
@@ -573,38 +758,54 @@ class _InspectorPanelState extends State<InspectorPanel> {
     );
   }
 
-  static const _importImageItem = '\u0000import';
-
   Widget _buildSpriteImagePicker(FlameSpriteComponent sprite) {
     final images = ProjectAssets.list(extensions: ProjectAssets.imageExtensions);
     final missing = EmberAssets.instance.isMissing(sprite.assetPath);
     return Row(
       children: [
-        const Text('Image:', style: TextStyle(fontSize: 11, color: EmberTheme.textSecondary)),
+        const Text(
+          'Image:',
+          style: TextStyle(fontSize: 11, color: EmberTheme.textSecondary),
+        ),
         const SizedBox(width: 6),
         Expanded(
           child: Tooltip(
             message: sprite.assetPath,
             child: Text(
-              sprite.assetPath.isEmpty ? '(none)' : sprite.assetPath.split('/').last,
+              sprite.assetPath.isEmpty
+                  ? '(none)'
+                  : sprite.assetPath.split('/').last,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 11, color: missing ? EmberTheme.accentRed : EmberTheme.textPrimary),
+              style: TextStyle(
+                fontSize: 11,
+                color: missing ? EmberTheme.accentRed : EmberTheme.textPrimary,
+              ),
             ),
           ),
         ),
         PopupMenuButton<String>(
           tooltip: 'Choose image',
-          color: EmberTheme.surfaceCard,
-          icon: const Icon(Icons.image_search, size: 16, color: EmberTheme.textSecondary),
+          color: EmberTheme.surfaceElevated,
+          icon: const Icon(
+            Icons.image_search,
+            size: 16,
+            color: EmberTheme.textSecondary,
+          ),
           onSelected: (choice) async {
             if (choice == _importImageItem) {
-              final picked = await FilePicker.pickFile(dialogTitle: 'Import image', type: FileType.image);
+              final picked = await FilePicker.pickFile(
+                dialogTitle: 'Import image',
+                type: FileType.image,
+              );
               final path = picked?.path;
               if (path == null) return;
               final rel = await ProjectAssets.importFile(path);
               if (rel == null) {
-                widget.engine.log('Save the project first so images have a folder to go in.',
-                    severity: LogSeverity.warning, source: 'Assets');
+                widget.engine.log(
+                  'Save the project first so images have a folder to go in.',
+                  severity: LogSeverity.warning,
+                  source: 'Assets',
+                );
                 return;
               }
               sprite.assetPath = rel;
@@ -615,10 +816,16 @@ class _InspectorPanelState extends State<InspectorPanel> {
           },
           itemBuilder: (_) => [
             for (final img in images)
-              PopupMenuItem(value: img, child: Text(img, style: const TextStyle(fontSize: 11))),
+              PopupMenuItem(
+                value: img,
+                child: Text(img, style: const TextStyle(fontSize: 11)),
+              ),
             const PopupMenuItem(
               value: _importImageItem,
-              child: Text('Import image…', style: TextStyle(fontSize: 11, color: EmberTheme.accentFlame)),
+              child: Text(
+                'Import image…',
+                style: TextStyle(fontSize: 11, color: EmberTheme.accentFlame),
+              ),
             ),
           ],
         ),
@@ -626,41 +833,38 @@ class _InspectorPanelState extends State<InspectorPanel> {
     );
   }
 
-  Widget _buildLightCard(LightComponent light) {
+  Widget _buildLightCard(EmberEntity entity, LightComponent light) {
     return CompactAccordion(
       title: 'Light Source',
       icon: Icons.wb_sunny_outlined,
       isEnabled: light.enabled,
-      onEnableChanged: (val) => light.enabled = val,
+      onEnableChanged: (val) => setState(() => light.enabled = val),
+      onRemove: () => _removeComponent(entity, light),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Text('Type:', style: TextStyle(fontSize: 11, color: EmberTheme.textSecondary)),
+              const Text(
+                'Type:',
+                style: TextStyle(fontSize: 11, color: EmberTheme.textSecondary),
+              ),
               const Spacer(),
-              DropdownButtonHideUnderline(
-                child: DropdownButton<LightType>(
-                  value: light.type,
-                  dropdownColor: EmberTheme.surfaceCard,
-                  style: const TextStyle(color: Colors.white, fontSize: 11),
-                  isDense: true,
-                  items: LightType.values
-                      .map((l) => DropdownMenuItem(value: l, child: Text(l.name)))
-                      .toList(),
-                  onChanged: (val) {
-                    if (val != null) light.type = val;
-                  },
-                ),
+              EmberDropdownPill<LightType>(
+                value: light.type,
+                items: LightType.values
+                    .map((l) => DropdownMenuItem(value: l, child: Text(l.name)))
+                    .toList(),
+                onChanged: (val) {
+                  if (val != null) setState(() => light.type = val);
+                },
               ),
             ],
           ),
           const SizedBox(height: 8),
-          Row(
-            children: [
-              const Text('Color:', style: TextStyle(fontSize: 11, color: EmberTheme.textSecondary)),
-              const Spacer(),
-              _buildColorPicker(light.color, (col) => light.color = col),
-            ],
+          _buildColorPicker(
+            light.color,
+            (col) => setState(() => light.color = col),
           ),
           const SizedBox(height: 8),
           ScrubbableField(
@@ -676,12 +880,13 @@ class _InspectorPanelState extends State<InspectorPanel> {
     );
   }
 
-  Widget _buildCameraCard(CameraComponent cam) {
+  Widget _buildCameraCard(EmberEntity entity, CameraComponent cam) {
     return CompactAccordion(
       title: 'Camera',
       icon: Icons.videocam_outlined,
       isEnabled: cam.enabled,
-      onEnableChanged: (val) => cam.enabled = val,
+      onEnableChanged: (val) => setState(() => cam.enabled = val),
+      onRemove: () => _removeComponent(entity, cam),
       child: Column(
         children: [
           ScrubbableField(
@@ -723,31 +928,33 @@ class _InspectorPanelState extends State<InspectorPanel> {
     );
   }
 
-  Widget _buildHitbox2DCard(FlameHitbox2DComponent hitbox) {
+  Widget _buildHitbox2DCard(
+    EmberEntity entity,
+    FlameHitbox2DComponent hitbox,
+  ) {
     return CompactAccordion(
       title: 'Flame Hitbox 2D',
       icon: Icons.shield_outlined,
       isEnabled: hitbox.enabled,
-      onEnableChanged: (val) => hitbox.enabled = val,
+      onEnableChanged: (val) => setState(() => hitbox.enabled = val),
+      onRemove: () => _removeComponent(entity, hitbox),
       child: Column(
         children: [
           Row(
             children: [
-              const Text('Shape:', style: TextStyle(fontSize: 11, color: EmberTheme.textSecondary)),
+              const Text(
+                'Shape:',
+                style: TextStyle(fontSize: 11, color: EmberTheme.textSecondary),
+              ),
               const Spacer(),
-              DropdownButtonHideUnderline(
-                child: DropdownButton<Hitbox2DShape>(
-                  value: hitbox.shape,
-                  dropdownColor: EmberTheme.surfaceCard,
-                  style: const TextStyle(color: Colors.white, fontSize: 11),
-                  isDense: true,
-                  items: Hitbox2DShape.values
-                      .map((s) => DropdownMenuItem(value: s, child: Text(s.name)))
-                      .toList(),
-                  onChanged: (val) {
-                    if (val != null) hitbox.shape = val;
-                  },
-                ),
+              EmberDropdownPill<Hitbox2DShape>(
+                value: hitbox.shape,
+                items: Hitbox2DShape.values
+                    .map((s) => DropdownMenuItem(value: s, child: Text(s.name)))
+                    .toList(),
+                onChanged: (val) {
+                  if (val != null) setState(() => hitbox.shape = val);
+                },
               ),
             ],
           ),
@@ -761,12 +968,16 @@ class _InspectorPanelState extends State<InspectorPanel> {
           const SizedBox(height: 8),
           Row(
             children: [
-              const Text('Solid Collider:', style: TextStyle(fontSize: 11, color: EmberTheme.textSecondary)),
+              const Text(
+                'Solid Collider:',
+                style: TextStyle(fontSize: 11, color: EmberTheme.textSecondary),
+              ),
               const Spacer(),
-              Switch(
+              EmberToggleSwitch(
                 value: hitbox.isSolid,
-                activeTrackColor: EmberTheme.accentGreen,
-                onChanged: (val) => hitbox.isSolid = val,
+                activeColor: EmberTheme.accentGreen,
+                semanticLabel: 'Solid Collider',
+                onChanged: (val) => setState(() => hitbox.isSolid = val),
               ),
             ],
           ),
@@ -775,12 +986,16 @@ class _InspectorPanelState extends State<InspectorPanel> {
     );
   }
 
-  Widget _buildTileMapCard(FlameTileMapComponent tilemap) {
+  Widget _buildTileMapCard(
+    EmberEntity entity,
+    FlameTileMapComponent tilemap,
+  ) {
     return CompactAccordion(
       title: 'Flame TileMap',
       icon: Icons.grid_on,
       isEnabled: tilemap.enabled,
-      onEnableChanged: (val) => tilemap.enabled = val,
+      onEnableChanged: (val) => setState(() => tilemap.enabled = val),
+      onRemove: () => _removeComponent(entity, tilemap),
       child: Column(
         children: [
           Row(
@@ -824,12 +1039,16 @@ class _InspectorPanelState extends State<InspectorPanel> {
     );
   }
 
-  Widget _buildRigidBody3DCard(RigidBody3DComponent rb) {
+  Widget _buildRigidBody3DCard(
+    EmberEntity entity,
+    RigidBody3DComponent rb,
+  ) {
     return CompactAccordion(
       title: 'RigidBody 3D',
       icon: Icons.sports_basketball,
       isEnabled: rb.enabled,
-      onEnableChanged: (val) => rb.enabled = val,
+      onEnableChanged: (val) => setState(() => rb.enabled = val),
+      onRemove: () => _removeComponent(entity, rb),
       child: Column(
         children: [
           Row(
@@ -860,23 +1079,25 @@ class _InspectorPanelState extends State<InspectorPanel> {
           const SizedBox(height: 8),
           Row(
             children: [
-              const Text('Use Gravity:', style: TextStyle(fontSize: 10, color: EmberTheme.textMuted)),
+              const Text('Use Gravity:', style: EmberTheme.mutedStyle),
               const Spacer(),
-              Switch(
+              EmberToggleSwitch(
                 value: rb.useGravity,
-                activeTrackColor: EmberTheme.accentGreen,
+                activeColor: EmberTheme.accentGreen,
+                semanticLabel: 'Use Gravity',
                 onChanged: (val) => setState(() => rb.useGravity = val),
               ),
             ],
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 6),
           Row(
             children: [
-              const Text('Is Kinematic:', style: TextStyle(fontSize: 10, color: EmberTheme.textMuted)),
+              const Text('Is Kinematic:', style: EmberTheme.mutedStyle),
               const Spacer(),
-              Switch(
+              EmberToggleSwitch(
                 value: rb.isKinematic,
-                activeTrackColor: EmberTheme.accentGreen,
+                activeColor: EmberTheme.accentGreen,
+                semanticLabel: 'Is Kinematic',
                 onChanged: (val) => setState(() => rb.isKinematic = val),
               ),
             ],
@@ -886,27 +1107,36 @@ class _InspectorPanelState extends State<InspectorPanel> {
     );
   }
 
-  Widget _buildCollider3DCard(Collider3DComponent col) {
+  Widget _buildCollider3DCard(
+    EmberEntity entity,
+    Collider3DComponent col,
+  ) {
     return CompactAccordion(
       title: 'Collider 3D',
       icon: Icons.crop_free,
       isEnabled: col.enabled,
-      onEnableChanged: (val) => col.enabled = val,
+      onEnableChanged: (val) => setState(() => col.enabled = val),
+      onRemove: () => _removeComponent(entity, col),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Text('Shape:', style: TextStyle(fontSize: 11, color: EmberTheme.textMuted)),
+              const Text(
+                'Shape:',
+                style: TextStyle(fontSize: 11, color: EmberTheme.textMuted),
+              ),
               const Spacer(),
-              DropdownButton<Collider3DType>(
+              EmberDropdownPill<Collider3DType>(
                 value: col.type,
-                dropdownColor: EmberTheme.surfaceCard,
-                underline: const SizedBox.shrink(),
-                style: const TextStyle(fontSize: 11, color: EmberTheme.textPrimary),
-                items: Collider3DType.values.map((s) {
-                  return DropdownMenuItem(value: s, child: Text(s.name.toUpperCase()));
-                }).toList(),
+                items: Collider3DType.values
+                    .map(
+                      (s) => DropdownMenuItem(
+                        value: s,
+                        child: Text(s.name.toUpperCase()),
+                      ),
+                    )
+                    .toList(),
                 onChanged: (val) {
                   if (val != null) setState(() => col.type = val);
                 },
@@ -930,16 +1160,13 @@ class _InspectorPanelState extends State<InspectorPanel> {
           const SizedBox(height: 8),
           Row(
             children: [
-              const Text('Is Trigger:', style: TextStyle(fontSize: 10, color: EmberTheme.textMuted)),
+              const Text('Is Trigger:', style: EmberTheme.mutedStyle),
               const Spacer(),
-              Transform.scale(
-                scale: 0.75,
-                child: Switch(
-                  value: col.isTrigger,
-                  activeTrackColor: EmberTheme.accentGreen,
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  onChanged: (val) => setState(() => col.isTrigger = val),
-                ),
+              EmberToggleSwitch(
+                value: col.isTrigger,
+                activeColor: EmberTheme.accentGreen,
+                semanticLabel: 'Is Trigger',
+                onChanged: (val) => setState(() => col.isTrigger = val),
               ),
             ],
           ),
@@ -948,36 +1175,29 @@ class _InspectorPanelState extends State<InspectorPanel> {
     );
   }
 
-  Widget _buildCharacterController3DCard(CharacterController3DComponent cc) {
+  Widget _buildCharacterController3DCard(
+    EmberEntity entity,
+    CharacterController3DComponent cc,
+  ) {
     return CompactAccordion(
       title: 'Character Controller 3D',
       icon: Icons.directions_walk,
       isEnabled: cc.enabled,
-      onEnableChanged: (val) => cc.enabled = val,
+      onEnableChanged: (val) => setState(() => cc.enabled = val),
+      onRemove: () => _removeComponent(entity, cc),
       child: Column(
         children: [
           Row(
             children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: cc.isGrounded ? EmberTheme.accentGreen.withValues(alpha: 0.2) : EmberTheme.accentEmber.withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(3),
-                  border: Border.all(
-                    color: cc.isGrounded ? EmberTheme.accentGreen : EmberTheme.accentEmber,
-                  ),
-                ),
-                child: Text(
-                  cc.isGrounded ? 'Grounded' : 'Airborne',
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
-                    color: cc.isGrounded ? EmberTheme.accentGreen : EmberTheme.accentEmber,
-                  ),
-                ),
+              EmberPillBadge(
+                label: cc.isGrounded ? 'Grounded' : 'Airborne',
+                color: cc.isGrounded
+                    ? EmberTheme.accentGreen
+                    : EmberTheme.accentEmber,
+                mono: false,
               ),
               const Spacer(),
-              const Text('FPS / Kinematic', style: TextStyle(fontSize: 10, color: EmberTheme.textMuted)),
+              const Text('FPS / Kinematic', style: EmberTheme.mutedStyle),
             ],
           ),
           const SizedBox(height: 8),
@@ -1063,36 +1283,29 @@ class _InspectorPanelState extends State<InspectorPanel> {
     );
   }
 
-  Widget _buildCharacterController2DCard(CharacterController2DComponent cc) {
+  Widget _buildCharacterController2DCard(
+    EmberEntity entity,
+    CharacterController2DComponent cc,
+  ) {
     return CompactAccordion(
       title: 'Platformer Controller 2D',
       icon: Icons.run_circle_outlined,
       isEnabled: cc.enabled,
-      onEnableChanged: (val) => cc.enabled = val,
+      onEnableChanged: (val) => setState(() => cc.enabled = val),
+      onRemove: () => _removeComponent(entity, cc),
       child: Column(
         children: [
           Row(
             children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: cc.isGrounded ? EmberTheme.accentGreen.withValues(alpha: 0.2) : EmberTheme.accentEmber.withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(3),
-                  border: Border.all(
-                    color: cc.isGrounded ? EmberTheme.accentGreen : EmberTheme.accentEmber,
-                  ),
-                ),
-                child: Text(
-                  cc.isGrounded ? 'Grounded' : 'Airborne',
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
-                    color: cc.isGrounded ? EmberTheme.accentGreen : EmberTheme.accentEmber,
-                  ),
-                ),
+              EmberPillBadge(
+                label: cc.isGrounded ? 'Grounded' : 'Airborne',
+                color: cc.isGrounded
+                    ? EmberTheme.accentGreen
+                    : EmberTheme.accentEmber,
+                mono: false,
               ),
               const Spacer(),
-              const Text('Coyote & Buffer Ready', style: TextStyle(fontSize: 10, color: EmberTheme.textMuted)),
+              const Text('Coyote & Buffer Ready', style: EmberTheme.mutedStyle),
             ],
           ),
           const SizedBox(height: 8),
@@ -1154,27 +1367,31 @@ class _InspectorPanelState extends State<InspectorPanel> {
     );
   }
 
-  Widget _buildParticleEmitter3DCard(ParticleEmitter3DComponent emitter) {
+  Widget _buildParticleEmitter3DCard(
+    EmberEntity entity,
+    ParticleEmitter3DComponent emitter,
+  ) {
     return CompactAccordion(
       title: 'Particle Emitter 3D',
       icon: Icons.auto_awesome,
       isEnabled: emitter.enabled,
-      onEnableChanged: (val) => emitter.enabled = val,
+      onEnableChanged: (val) => setState(() => emitter.enabled = val),
+      onRemove: () => _removeComponent(entity, emitter),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Text('Preset:', style: TextStyle(fontSize: 11, color: EmberTheme.textMuted)),
+              const Text(
+                'Preset:',
+                style: TextStyle(fontSize: 11, color: EmberTheme.textMuted),
+              ),
               const Spacer(),
-              DropdownButton<ParticlePreset>(
+              EmberDropdownPill<ParticlePreset>(
                 value: emitter.preset,
-                dropdownColor: EmberTheme.surfaceCard,
-                underline: const SizedBox.shrink(),
-                style: const TextStyle(fontSize: 11, color: EmberTheme.textPrimary),
-                items: ParticlePreset.values.map((p) {
-                  return DropdownMenuItem(value: p, child: Text(p.name));
-                }).toList(),
+                items: ParticlePreset.values
+                    .map((p) => DropdownMenuItem(value: p, child: Text(p.name)))
+                    .toList(),
                 onChanged: (val) {
                   if (val != null) {
                     setState(() => emitter.applyPreset(val));
@@ -1221,7 +1438,14 @@ class _InspectorPanelState extends State<InspectorPanel> {
               ),
               onPressed: () => emitter.triggerBurst(30),
               icon: const Icon(Icons.flash_on, size: 12, color: Colors.black),
-              label: const Text('Trigger Burst (30)', style: TextStyle(fontSize: 10, color: Colors.black, fontWeight: FontWeight.bold)),
+              label: const Text(
+                'Trigger Burst (30)',
+                style: TextStyle(
+                  fontSize: 10,
+                  color: Colors.black,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
             ),
           ),
         ],
@@ -1229,27 +1453,31 @@ class _InspectorPanelState extends State<InspectorPanel> {
     );
   }
 
-  Widget _buildParticleEmitter2DCard(ParticleEmitter2DComponent emitter) {
+  Widget _buildParticleEmitter2DCard(
+    EmberEntity entity,
+    ParticleEmitter2DComponent emitter,
+  ) {
     return CompactAccordion(
       title: 'Particle Emitter 2D',
       icon: Icons.bubble_chart,
       isEnabled: emitter.enabled,
-      onEnableChanged: (val) => emitter.enabled = val,
+      onEnableChanged: (val) => setState(() => emitter.enabled = val),
+      onRemove: () => _removeComponent(entity, emitter),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Text('Preset:', style: TextStyle(fontSize: 11, color: EmberTheme.textMuted)),
+              const Text(
+                'Preset:',
+                style: TextStyle(fontSize: 11, color: EmberTheme.textMuted),
+              ),
               const Spacer(),
-              DropdownButton<ParticlePreset>(
+              EmberDropdownPill<ParticlePreset>(
                 value: emitter.preset,
-                dropdownColor: EmberTheme.surfaceCard,
-                underline: const SizedBox.shrink(),
-                style: const TextStyle(fontSize: 11, color: EmberTheme.textPrimary),
-                items: ParticlePreset.values.map((p) {
-                  return DropdownMenuItem(value: p, child: Text(p.name));
-                }).toList(),
+                items: ParticlePreset.values
+                    .map((p) => DropdownMenuItem(value: p, child: Text(p.name)))
+                    .toList(),
                 onChanged: (val) {
                   if (val != null) {
                     setState(() => emitter.applyPreset(val));
@@ -1296,7 +1524,14 @@ class _InspectorPanelState extends State<InspectorPanel> {
               ),
               onPressed: () => emitter.triggerBurst(25),
               icon: const Icon(Icons.flash_on, size: 12, color: Colors.black),
-              label: const Text('Trigger 2D Burst', style: TextStyle(fontSize: 10, color: Colors.black, fontWeight: FontWeight.bold)),
+              label: const Text(
+                'Trigger 2D Burst',
+                style: TextStyle(
+                  fontSize: 10,
+                  color: Colors.black,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
             ),
           ),
         ],
@@ -1304,27 +1539,33 @@ class _InspectorPanelState extends State<InspectorPanel> {
     );
   }
 
-  Widget _buildAudioSourceCard(AudioSourceComponent audio) {
+  Widget _buildAudioSourceCard(
+    EmberEntity entity,
+    AudioSourceComponent audio,
+  ) {
     final sfxOptions = ['laser', 'jump', 'hit', 'explosion', 'coin', 'click'];
 
     return CompactAccordion(
       title: 'Audio Source',
       icon: Icons.volume_up,
       isEnabled: audio.enabled,
-      onEnableChanged: (val) => audio.enabled = val,
+      onEnableChanged: (val) => setState(() => audio.enabled = val),
+      onRemove: () => _removeComponent(entity, audio),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Text('Sound ID:', style: TextStyle(fontSize: 11, color: EmberTheme.textMuted)),
+              const Text(
+                'Sound ID:',
+                style: TextStyle(fontSize: 11, color: EmberTheme.textMuted),
+              ),
               const Spacer(),
-              DropdownButton<String>(
+              EmberDropdownPill<String>(
                 value: sfxOptions.contains(audio.clip) ? audio.clip : 'laser',
-                dropdownColor: EmberTheme.surfaceCard,
-                underline: const SizedBox.shrink(),
-                style: const TextStyle(fontSize: 11, color: EmberTheme.textPrimary),
-                items: sfxOptions.map((s) => DropdownMenuItem(value: s, child: Text(s))).toList(),
+                items: sfxOptions
+                    .map((s) => DropdownMenuItem(value: s, child: Text(s)))
+                    .toList(),
                 onChanged: (val) {
                   if (val != null) setState(() => audio.clip = val);
                 },
@@ -1334,14 +1575,21 @@ class _InspectorPanelState extends State<InspectorPanel> {
           const SizedBox(height: 6),
           Row(
             children: [
-              const Text('Mix Category:', style: TextStyle(fontSize: 11, color: EmberTheme.textMuted)),
+              const Text(
+                'Mix Category:',
+                style: TextStyle(fontSize: 11, color: EmberTheme.textMuted),
+              ),
               const Spacer(),
-              DropdownButton<AudioCategory>(
+              EmberDropdownPill<AudioCategory>(
                 value: audio.category,
-                dropdownColor: EmberTheme.surfaceCard,
-                underline: const SizedBox.shrink(),
-                style: const TextStyle(fontSize: 11, color: EmberTheme.textPrimary),
-                items: AudioCategory.values.map((c) => DropdownMenuItem(value: c, child: Text(c.name.toUpperCase()))).toList(),
+                items: AudioCategory.values
+                    .map(
+                      (c) => DropdownMenuItem(
+                        value: c,
+                        child: Text(c.name.toUpperCase()),
+                      ),
+                    )
+                    .toList(),
                 onChanged: (val) {
                   if (val != null) setState(() => audio.category = val);
                 },
@@ -1374,19 +1622,16 @@ class _InspectorPanelState extends State<InspectorPanel> {
               ),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           Row(
             children: [
-              const Text('Spatial 3D:', style: TextStyle(fontSize: 10, color: EmberTheme.textMuted)),
+              const Text('Spatial 3D:', style: EmberTheme.mutedStyle),
               const Spacer(),
-              Transform.scale(
-                scale: 0.75,
-                child: Switch(
-                  value: audio.is3D,
-                  activeTrackColor: EmberTheme.accentGreen,
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  onChanged: (val) => setState(() => audio.is3D = val),
-                ),
+              EmberToggleSwitch(
+                value: audio.is3D,
+                activeColor: EmberTheme.accentGreen,
+                semanticLabel: 'Spatial 3D',
+                onChanged: (val) => setState(() => audio.is3D = val),
               ),
             ],
           ),
@@ -1396,14 +1641,28 @@ class _InspectorPanelState extends State<InspectorPanel> {
             height: 24,
             child: ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
-                backgroundColor: EmberTheme.surfaceCard,
+                backgroundColor: EmberTheme.surfaceInput,
+                foregroundColor: EmberTheme.textPrimary,
+                side: const BorderSide(color: EmberTheme.borderSubtle),
                 padding: EdgeInsets.zero,
               ),
               onPressed: () {
-                AudioSystem.instance.play(clip: audio.clip, category: audio.category, volume: audio.volume, pitch: audio.pitch);
+                AudioSystem.instance.play(
+                  clip: audio.clip,
+                  category: audio.category,
+                  volume: audio.volume,
+                  pitch: audio.pitch,
+                );
               },
-              icon: const Icon(Icons.play_arrow, size: 14, color: EmberTheme.accentGreen),
-              label: const Text('Preview Synthesizer Sound', style: TextStyle(fontSize: 10, color: EmberTheme.textPrimary)),
+              icon: const Icon(
+                Icons.play_arrow,
+                size: 14,
+                color: EmberTheme.accentGreen,
+              ),
+              label: const Text(
+                'Preview Synthesizer Sound',
+                style: TextStyle(fontSize: 10, color: EmberTheme.textPrimary),
+              ),
             ),
           ),
         ],
@@ -1431,7 +1690,7 @@ class _InspectorPanelState extends State<InspectorPanel> {
 
   /// A Script Component running a logic: the logic's name, Open logic, its
   /// values, and Make unique when another object shares it.
-  Widget _buildLogicCard(ScriptComponent script) {
+  Widget _buildLogicCard(EmberEntity entity, ScriptComponent script) {
     final file = LogicFiles.logicFileOf(script.scriptName);
     return ListenableBuilder(
       listenable: widget.engine,
@@ -1441,15 +1700,27 @@ class _InspectorPanelState extends State<InspectorPanel> {
         final owner = widget.engine.selectedEntity;
         // Every scene of the project counts (the open one as it is being edited)
         final active = widget.engine.activeScene;
-        final scenes = [active, ...?project?.scenes.entries.where((s) => s.key != active.name).map((s) => s.value)];
-        final shared = scenes.expand((s) => s.allEntities).any((e) =>
-            e.id != owner?.id && e.getComponents<ScriptComponent>().any((c) => c.scriptName == script.scriptName));
+        final scenes = [
+          active,
+          ...?project?.scenes.entries
+              .where((s) => s.key != active.name)
+              .map((s) => s.value),
+        ];
+        final shared = scenes.expand((s) => s.allEntities).any(
+              (e) =>
+                  e.id != owner?.id &&
+                  e
+                      .getComponents<ScriptComponent>()
+                      .any((c) => c.scriptName == script.scriptName),
+            );
         Widget makeUnique() {
           final button = TextButton(
             key: const Key('logic-make-unique'),
             onPressed: playing || project == null || owner == null
                 ? null
-                : () => setState(() => LogicFiles.makeUnique(project, owner, script)),
+                : () => setState(
+                      () => LogicFiles.makeUnique(project, owner, script),
+                    ),
             child: const Text('Make unique', style: TextStyle(fontSize: 11)),
           );
           return playing ? Tooltip(message: stopToChange, child: button) : button;
@@ -1464,14 +1735,25 @@ class _InspectorPanelState extends State<InspectorPanel> {
         };
         // Settings (values the rows only read) show; Memory (values the rows
         // change) waits in a collapsed section, still editable.
-        final memory = loaded is RowsLoaded ? memoryValues(loaded.doc) : const <String>{};
+        final memory =
+            loaded is RowsLoaded ? memoryValues(loaded.doc) : const <String>{};
         final values = [
-          for (final p in script.inspectableProperties.where((p) => p.name.startsWith('var:'))) _stateDropdown(p, states) ?? p,
+          for (final p in script.inspectableProperties
+              .where((p) => p.name.startsWith('var:')))
+            _stateDropdown(p, states) ?? p,
         ];
-        bool isMemory(InspectableProperty p) => memory.contains(p.name.substring('var:'.length));
+        bool isMemory(InspectableProperty p) =>
+            memory.contains(p.name.substring('var:'.length));
         // Memory values this object starts with its own value (not the logic's start).
         final ownMemory = loaded is RowsLoaded
-            ? loaded.doc.values.where((v) => memory.contains(v.name) && script.vars.containsKey(v.name) && script.vars[v.name] != v.initial).length
+            ? loaded.doc.values
+                .where(
+                  (v) =>
+                      memory.contains(v.name) &&
+                      script.vars.containsKey(v.name) &&
+                      script.vars[v.name] != v.initial,
+                )
+                .length
             : 0;
         final footer = Wrap(children: [
           TextButton.icon(
@@ -1488,21 +1770,31 @@ class _InspectorPanelState extends State<InspectorPanel> {
           icon: Icons.account_tree_outlined,
           properties: [for (final p in values) if (!isMemory(p)) p],
           moreProperties: [for (final p in values) if (isMemory(p)) p],
-          moreTitle: ownMemory == 0 ? 'Memory (changes while playing)' : 'Memory (changes while playing) · $ownMemory set here',
+          moreTitle: ownMemory == 0
+              ? 'Memory (changes while playing)'
+              : 'Memory (changes while playing) · $ownMemory set here',
           moreKey: const Key('logic-memory'),
           readOnly: playing,
           header: playing
-              ? const Text(stopToChange, key: Key('logic-values-locked'), style: TextStyle(fontSize: 10, color: EmberTheme.textMuted))
+              ? const Text(
+                  stopToChange,
+                  key: Key('logic-values-locked'),
+                  style: TextStyle(fontSize: 10, color: EmberTheme.textMuted),
+                )
               : null,
           footer: footer,
           onChanged: () => setState(() {}),
+          onRemove: playing ? null : () => _removeComponent(entity, script),
         );
       },
     );
   }
 
   /// [p] (a logic value's Inspector row) as a dropdown of its states, when it is a State value.
-  static InspectableProperty? _stateDropdown(InspectableProperty p, Map<String, List<String>> states) {
+  static InspectableProperty? _stateDropdown(
+    InspectableProperty p,
+    Map<String, List<String>> states,
+  ) {
     final options = states[p.name.substring('var:'.length)];
     if (options == null) return null;
     return InspectableProperty<String>(
@@ -1515,44 +1807,67 @@ class _InspectorPanelState extends State<InspectorPanel> {
     );
   }
 
-  Widget _buildScriptCard(ScriptComponent script) {
-    if (LogicFiles.isLogicScript(script.scriptName)) return _buildLogicCard(script);
+  Widget _buildScriptCard(EmberEntity entity, ScriptComponent script) {
+    if (LogicFiles.isLogicScript(script.scriptName)) {
+      return _buildLogicCard(entity, script);
+    }
     // Your .ember scripts first, then the ones compiled into the engine.
     final ember = EmberScripts.instance.names;
     final builtIn = ScriptRegistry.builtInScripts..sort();
     final all = [...ember, ...builtIn];
     // An older project may still use a retired (hidden) script: keep it selectable
-    if (script.scriptName.isNotEmpty && !all.contains(script.scriptName) && script.scriptInstance != null) {
+    if (script.scriptName.isNotEmpty &&
+        !all.contains(script.scriptName) &&
+        script.scriptInstance != null) {
       builtIn.add(script.scriptName);
       all.add(script.scriptName);
     }
     final isEmber = EmberScripts.isScriptFile(script.scriptName);
     final instance = script.scriptInstance;
-    final problem = isEmber ? EmberScripts.instance.compileError(script.scriptName) : null;
+    final problem =
+        isEmber ? EmberScripts.instance.compileError(script.scriptName) : null;
 
     final header = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
-            const Text('Script:', style: TextStyle(fontSize: 11, color: EmberTheme.textMuted)),
+            const Text(
+              'Script:',
+              style: TextStyle(fontSize: 11, color: EmberTheme.textMuted),
+            ),
             const SizedBox(width: 8),
             Expanded(
-              child: DropdownButton<String>(
+              child: EmberDropdownPill<String>(
                 isExpanded: true,
                 value: all.contains(script.scriptName) ? script.scriptName : null,
-                hint: const Text('Choose script', style: TextStyle(fontSize: 11)),
-                dropdownColor: EmberTheme.surfaceCard,
-                underline: const SizedBox.shrink(),
-                style: const TextStyle(fontSize: 11, color: EmberTheme.textPrimary),
+                hint: const Text(
+                  'Choose script',
+                  style: TextStyle(fontSize: 11, color: EmberTheme.textMuted),
+                ),
                 items: [
                   for (final s in ember)
-                    DropdownMenuItem(value: s, child: Row(children: [
-                      const Icon(Icons.bolt, size: 12, color: EmberTheme.accentEmber),
-                      const SizedBox(width: 4),
-                      Flexible(child: Text(s, overflow: TextOverflow.ellipsis)),
-                    ])),
-                  for (final s in builtIn) DropdownMenuItem(value: s, child: Text(s, overflow: TextOverflow.ellipsis)),
+                    DropdownMenuItem(
+                      value: s,
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.bolt,
+                            size: 12,
+                            color: EmberTheme.accentEmber,
+                          ),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(s, overflow: TextOverflow.ellipsis),
+                          ),
+                        ],
+                      ),
+                    ),
+                  for (final s in builtIn)
+                    DropdownMenuItem(
+                      value: s,
+                      child: Text(s, overflow: TextOverflow.ellipsis),
+                    ),
                 ],
                 onChanged: (val) {
                   if (val != null) setState(() => script.scriptName = val);
@@ -1563,10 +1878,17 @@ class _InspectorPanelState extends State<InspectorPanel> {
         ),
         const SizedBox(height: 4),
         if (instance == null && script.scriptName.isNotEmpty)
-          Text('Script "${script.scriptName}" was not found', style: const TextStyle(fontSize: 10, color: EmberTheme.accentRed))
+          Text(
+            'Script "${script.scriptName}" was not found',
+            style: const TextStyle(fontSize: 10, color: EmberTheme.accentRed),
+          )
         else if (problem != null)
-          Text('Line ${problem.line}: ${problem.message}',
-              maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 10, color: EmberTheme.accentRed)),
+          Text(
+            'Line ${problem.line}: ${problem.message}',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 10, color: EmberTheme.accentRed),
+          ),
         const SizedBox(height: 6),
       ],
     );
@@ -1576,7 +1898,8 @@ class _InspectorPanelState extends State<InspectorPanel> {
         if (isEmber)
           TextButton.icon(
             key: const ValueKey('edit-script'),
-            onPressed: () => ScriptWorkspaceController.instance.open(script.scriptName),
+            onPressed: () =>
+                ScriptWorkspaceController.instance.open(script.scriptName),
             icon: const Icon(Icons.edit, size: 13),
             label: const Text('Edit script', style: TextStyle(fontSize: 11)),
           )
@@ -1595,60 +1918,110 @@ class _InspectorPanelState extends State<InspectorPanel> {
       title: isEmber ? 'Script · ${script.scriptName}' : 'Script Component',
       icon: isEmber ? Icons.bolt : Icons.code,
       // The script picker is in the header; show only the script's variables below it
-      properties: script.inspectableProperties.where((p) => p.name.startsWith('var:')).toList(),
+      properties: script.inspectableProperties
+          .where((p) => p.name.startsWith('var:'))
+          .toList(),
       header: header,
       footer: footer,
       onChanged: () => setState(() {}),
+      onRemove: () => _removeComponent(entity, script),
     );
   }
 
-  Widget _buildColorPicker(Color currentColor, ValueChanged<Color> onSelected) {
-    final colors = [
-      const Color(0xFF6366F1), // Ember Indigo
-      const Color(0xFF00F5D4), // Flame Teal
-      const Color(0xFFEF4444), // Red
-      const Color(0xFF10B981), // Green
-      const Color(0xFF3B82F6), // Blue
-      const Color(0xFFF59E0B), // Amber
-      const Color(0xFFE2E8F0), // White
-      const Color(0xFF334155), // Dark Slate
-    ];
+  static const _inspectorPalette = [
+    Color(0xFF6366F1), // Ember Indigo
+    Color(0xFF00F5D4), // Flame Teal
+    Color(0xFFEF4444), // Red
+    Color(0xFF10B981), // Green
+    Color(0xFF3B82F6), // Blue
+    Color(0xFFF59E0B), // Amber
+    Color(0xFFE2E8F0), // White
+    Color(0xFF334155), // Dark Slate
+  ];
 
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: colors.map((col) {
-        final isSelected = col.toARGB32() == currentColor.toARGB32();
-        return GestureDetector(
-          onTap: () => onSelected(col),
-          child: Container(
-            width: 16,
-            height: 16,
-            margin: const EdgeInsets.only(left: 3),
-            decoration: BoxDecoration(
-              color: col,
-              borderRadius: BorderRadius.circular(3),
-              border: Border.all(
-                color: isSelected ? Colors.white : Colors.transparent,
-                width: 1.5,
+  Widget _buildColorPicker(
+    Color currentColor,
+    ValueChanged<Color> onSelected, {
+    String label = 'Color:',
+  }) {
+    final hex = '#${(currentColor.toARGB32() & 0x00FFFFFF).toRadixString(16).toUpperCase().padLeft(6, '0')}';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Text(
+              label,
+              style: const TextStyle(
+                fontSize: 11,
+                color: EmberTheme.textSecondary,
               ),
             ),
-          ),
-        );
-      }).toList(),
+            const Spacer(),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+              decoration: BoxDecoration(
+                color: EmberTheme.surfaceInput,
+                borderRadius: BorderRadius.circular(3),
+                border: Border.all(color: EmberTheme.borderSubtle),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: currentColor,
+                      borderRadius: BorderRadius.circular(2),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.2),
+                        width: 0.5,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    hex,
+                    style: EmberTheme.monoSmallStyle.copyWith(
+                      fontSize: 9.5,
+                      color: EmberTheme.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 5),
+        ColorSwatchPicker(
+          current: currentColor,
+          palette: _inspectorPalette,
+          showHex: false,
+          onSelected: onSelected,
+        ),
+      ],
     );
   }
 
   Widget _buildAddComponentButton(EmberEntity entity) {
     return PopupMenuButton<String>(
       tooltip: 'Add Component',
-      color: EmberTheme.surfaceCard,
+      color: EmberTheme.surfaceElevated,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(EmberTheme.radiusMd),
+        side: const BorderSide(color: EmberTheme.borderHighlight),
+      ),
       onSelected: (compType) {
+        final isStopped = widget.engine.playState == PlayState.stopped;
         switch (compType) {
           case 'MeshRenderer3D':
             entity.addComponent(MeshRenderer3DComponent());
             break;
           case 'Model3D':
-            if (!entity.hasComponent<Transform3DComponent>()) entity.addComponent(Transform3DComponent());
+            if (!entity.hasComponent<Transform3DComponent>()) {
+              entity.addComponent(Transform3DComponent());
+            }
             entity.addComponent(Model3DComponent());
             break;
           case 'Light':
@@ -1692,17 +2065,24 @@ class _InspectorPanelState extends State<InspectorPanel> {
             break;
           case 'Logic':
             final project = ProjectSession.instance.project;
-            if (project != null && widget.engine.playState == PlayState.stopped) showAddLogicDialog(context, project, entity).then((_) => mounted ? setState(() {}) : null);
+            if (project != null && isStopped) {
+              showAddLogicDialog(context, project, entity)
+                  .then((_) => mounted ? setState(() {}) : null);
+            }
             break;
           case 'Camera2D':
-            if (!entity.hasComponent<Transform2DComponent>()) entity.addComponent(Transform2DComponent());
+            if (!entity.hasComponent<Transform2DComponent>()) {
+              entity.addComponent(Transform2DComponent());
+            }
             entity.addComponent(Camera2DComponent());
             break;
           case 'UIText':
             entity.addComponent(UITextComponent());
             break;
           case 'SpriteAnimator':
-            entity.addComponent(SpriteAnimatorComponent(clips: 'idle=0; run=1-3@10; jump=4'));
+            entity.addComponent(
+              SpriteAnimatorComponent(clips: 'idle=0; run=1-3@10; jump=4'),
+            );
             break;
           case 'Parallax':
             entity.addComponent(ParallaxLayerComponent());
@@ -1714,8 +2094,12 @@ class _InspectorPanelState extends State<InspectorPanel> {
             entity.addComponent(HealthComponent.forObject(entity));
             break;
           case 'MonsterAI':
-            if (!entity.hasComponent<TopDownController2DComponent>()) entity.addComponent(TopDownController2DComponent(moveSpeed: 70));
-            if (!entity.hasComponent<HealthComponent>()) entity.addComponent(HealthComponent());
+            if (!entity.hasComponent<TopDownController2DComponent>()) {
+              entity.addComponent(TopDownController2DComponent(moveSpeed: 70));
+            }
+            if (!entity.hasComponent<HealthComponent>()) {
+              entity.addComponent(HealthComponent());
+            }
             entity.addComponent(MonsterAIComponent());
             break;
           case 'UIButton':
@@ -1737,7 +2121,9 @@ class _InspectorPanelState extends State<InspectorPanel> {
             entity.addComponent(RigidBody2DComponent());
             break;
           case 'Joint2D':
-            if (!entity.hasComponent<RigidBody2DComponent>()) entity.addComponent(RigidBody2DComponent());
+            if (!entity.hasComponent<RigidBody2DComponent>()) {
+              entity.addComponent(RigidBody2DComponent());
+            }
             entity.addComponent(PhysicsJoint2DComponent());
             break;
           case 'PhysicsWorld2D':
@@ -1749,68 +2135,282 @@ class _InspectorPanelState extends State<InspectorPanel> {
         }
         setState(() {});
       },
-      itemBuilder: (context) => [
-        PopupMenuItem(enabled: false, child: Text('--- 3D Subsystems ---', style: TextStyle(fontSize: 10, color: EmberTheme.textMuted))),
-        PopupMenuItem(value: 'MeshRenderer3D', child: Text('Mesh Renderer 3D', style: TextStyle(fontSize: 11))),
-        PopupMenuItem(value: 'Model3D', child: Text('Model 3D (.glb / .gltf)', style: TextStyle(fontSize: 11))),
-        PopupMenuItem(value: 'Light', child: Text('Light Source', style: TextStyle(fontSize: 11))),
-        PopupMenuItem(value: 'Camera', child: Text('Camera', style: TextStyle(fontSize: 11))),
-        PopupMenuItem(value: 'RigidBody3D', child: Text('RigidBody 3D', style: TextStyle(fontSize: 11))),
-        PopupMenuItem(value: 'Collider3D', child: Text('Collider 3D', style: TextStyle(fontSize: 11))),
-        PopupMenuItem(value: 'CharacterController3D', child: Text('FPS Character Controller 3D', style: TextStyle(fontSize: 11))),
-        PopupMenuItem(value: 'ParticleEmitter3D', child: Text('Particle Emitter 3D', style: TextStyle(fontSize: 11))),
-        PopupMenuDivider(height: 1),
-        PopupMenuItem(enabled: false, child: Text('--- 2D Subsystems ---', style: TextStyle(fontSize: 10, color: EmberTheme.textMuted))),
-        PopupMenuItem(value: 'FlameSprite', child: Text('Flame Sprite 2D', style: TextStyle(fontSize: 11))),
-        PopupMenuItem(value: 'FlameHitbox', child: Text('Flame Hitbox 2D', style: TextStyle(fontSize: 11))),
-        PopupMenuItem(value: 'FlameTileMap', child: Text('Flame TileMap 2D', style: TextStyle(fontSize: 11))),
-        PopupMenuItem(value: 'CharacterController2D', child: Text('Platformer Controller 2D', style: TextStyle(fontSize: 11))),
-        PopupMenuItem(value: 'ParticleEmitter2D', child: Text('Particle Emitter 2D', style: TextStyle(fontSize: 11))),
-        PopupMenuItem(value: 'Camera2D', child: Text('Camera 2D', style: TextStyle(fontSize: 11))),
-        PopupMenuItem(value: 'UIText', child: Text('UI Text (on-screen)', style: TextStyle(fontSize: 11))),
-        PopupMenuItem(value: 'SpriteAnimator', child: Text('Sprite Animator', style: TextStyle(fontSize: 11))),
-        PopupMenuItem(value: 'Parallax', child: Text('Parallax Layer', style: TextStyle(fontSize: 11))),
-        PopupMenuItem(value: 'Line2D', child: Text('Line 2D (ropes, aim lines)', style: TextStyle(fontSize: 11))),
-        PopupMenuDivider(height: 1),
-        PopupMenuItem(enabled: false, child: Text('--- 2D Physics ---', style: TextStyle(fontSize: 10, color: EmberTheme.textMuted))),
-        PopupMenuItem(value: 'RigidBody2D', child: Text('Rigid Body 2D', style: TextStyle(fontSize: 11))),
-        PopupMenuItem(value: 'Joint2D', child: Text('Joint 2D (hinge, rope, spring)', style: TextStyle(fontSize: 11))),
-        PopupMenuItem(value: 'PhysicsWorld2D', child: Text('Physics World 2D (gravity)', style: TextStyle(fontSize: 11))),
-        PopupMenuDivider(height: 1),
-        PopupMenuItem(enabled: false, child: Text('--- Top-Down / RPG ---', style: TextStyle(fontSize: 10, color: EmberTheme.textMuted))),
-        PopupMenuItem(value: 'TopDown', child: Text('Top-Down Controller 2D', style: TextStyle(fontSize: 11))),
-        PopupMenuItem(value: 'Health', child: Text('Health', style: TextStyle(fontSize: 11))),
-        PopupMenuItem(value: 'MonsterAI', child: Text('Monster AI', style: TextStyle(fontSize: 11))),
-        PopupMenuItem(value: 'Dialogue', child: Text('Dialogue (NPC talk)', style: TextStyle(fontSize: 11))),
-        PopupMenuItem(value: 'Door', child: Text('Door (go to scene)', style: TextStyle(fontSize: 11))),
-        PopupMenuItem(value: 'UIButton', child: Text('UI Button', style: TextStyle(fontSize: 11))),
-        PopupMenuItem(value: 'UIBar', child: Text('UI Bar (health/XP)', style: TextStyle(fontSize: 11))),
-        PopupMenuItem(value: 'UIImage', child: Text('UI Image (hearts/icons)', style: TextStyle(fontSize: 11))),
-        PopupMenuDivider(height: 1),
-        PopupMenuItem(enabled: false, child: Text('--- Core Subsystems ---', style: TextStyle(fontSize: 10, color: EmberTheme.textMuted))),
-        PopupMenuItem(value: 'AudioSource', child: Text('Audio Source', style: TextStyle(fontSize: 11))),
-        PopupMenuItem(value: 'Script', child: Text('Gameplay Script', style: TextStyle(fontSize: 11))),
-        PopupMenuItem(
+      itemBuilder: (context) {
+        final isStopped = widget.engine.playState == PlayState.stopped;
+        return [
+        _categoryHeader('3D SUBSYSTEMS', EmberTheme.accentEmber),
+        _compItem('MeshRenderer3D', Icons.view_in_ar, 'Mesh Renderer 3D'),
+        _compItem('Model3D', Icons.category_outlined, 'Model 3D (.glb / .gltf)'),
+        _compItem('Light', Icons.wb_sunny_outlined, 'Light Source'),
+        _compItem('Camera', Icons.videocam_outlined, 'Camera'),
+        _compItem('RigidBody3D', Icons.sports_basketball, 'RigidBody 3D'),
+        _compItem('Collider3D', Icons.crop_free, 'Collider 3D'),
+        _compItem('CharacterController3D', Icons.directions_walk, 'FPS Character Controller 3D'),
+        _compItem('ParticleEmitter3D', Icons.auto_awesome, 'Particle Emitter 3D'),
+        const PopupMenuDivider(height: 1),
+        _categoryHeader('2D SUBSYSTEMS', EmberTheme.accentFlame),
+        _compItem('FlameSprite', Icons.image_outlined, 'Flame Sprite 2D'),
+        _compItem('FlameHitbox', Icons.shield_outlined, 'Flame Hitbox 2D'),
+        _compItem('FlameTileMap', Icons.grid_on, 'Flame TileMap 2D'),
+        _compItem('CharacterController2D', Icons.run_circle_outlined, 'Platformer Controller 2D'),
+        _compItem('ParticleEmitter2D', Icons.bubble_chart, 'Particle Emitter 2D'),
+        _compItem('Camera2D', Icons.camera_alt_outlined, 'Camera 2D'),
+        _compItem('UIText', Icons.text_fields_rounded, 'UI Text (on-screen)'),
+        _compItem('SpriteAnimator', Icons.animation, 'Sprite Animator'),
+        _compItem('Parallax', Icons.layers_outlined, 'Parallax Layer'),
+        _compItem('Line2D', Icons.show_chart_rounded, 'Line 2D (ropes, aim lines)'),
+        const PopupMenuDivider(height: 1),
+        _categoryHeader('2D PHYSICS', EmberTheme.accentBlue),
+        _compItem('RigidBody2D', Icons.blur_circular_rounded, 'Rigid Body 2D'),
+        _compItem('Joint2D', Icons.link_rounded, 'Joint 2D (hinge, rope, spring)'),
+        _compItem('PhysicsWorld2D', Icons.public_rounded, 'Physics World 2D (gravity)'),
+        const PopupMenuDivider(height: 1),
+        _categoryHeader('TOP-DOWN / RPG', EmberTheme.accentAmber),
+        _compItem('TopDown', Icons.gamepad_outlined, 'Top-Down Controller 2D'),
+        _compItem('Health', Icons.favorite_outline, 'Health'),
+        _compItem('MonsterAI', Icons.smart_toy_outlined, 'Monster AI'),
+        _compItem('Dialogue', Icons.chat_bubble_outline, 'Dialogue (NPC talk)'),
+        _compItem('Door', Icons.door_front_door_outlined, 'Door (go to scene)'),
+        _compItem('UIButton', Icons.smart_button_rounded, 'UI Button'),
+        _compItem('UIBar', Icons.linear_scale_rounded, 'UI Bar (health/XP)'),
+        _compItem('UIImage', Icons.collections_outlined, 'UI Image (hearts/icons)'),
+        const PopupMenuDivider(height: 1),
+        _categoryHeader('CORE SUBSYSTEMS', EmberTheme.accentGreen),
+        _compItem('AudioSource', Icons.volume_up_outlined, 'Audio Source'),
+        _compItem('Script', Icons.code_rounded, 'Gameplay Script'),
+        PopupMenuItem<String>(
           value: 'Logic',
-          enabled: widget.engine.playState == PlayState.stopped,
-          child: Text(widget.engine.playState == PlayState.stopped ? 'Logic (no code)' : 'Logic (no code) — $stopToChange',
-              style: const TextStyle(fontSize: 11)),
+          height: 28,
+          enabled: isStopped,
+          child: Row(
+            children: [
+              Icon(
+                Icons.account_tree_outlined,
+                size: 13,
+                color: isStopped ? EmberTheme.textSecondary : EmberTheme.textMuted,
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  isStopped ? 'Logic (no code)' : 'Logic (no code) — $stopToChange',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: isStopped ? EmberTheme.textPrimary : EmberTheme.textMuted,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
-      ],
-      child: Container(
-        height: 28,
+      ];
+      },
+      child: _AddComponentButtonSurface(
+        accentColor: EmberTheme.modeAccent(widget.engine.mode == EngineMode.twoD),
+      ),
+    );
+  }
+
+  PopupMenuItem<String> _categoryHeader(String title, Color accent) {
+    return PopupMenuItem<String>(
+      enabled: false,
+      height: 24,
+      child: Row(
+        children: [
+          Container(
+            width: 3,
+            height: 10,
+            decoration: BoxDecoration(
+              color: accent,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            title,
+            style: EmberTheme.labelStyle.copyWith(
+              fontSize: 9.5,
+              letterSpacing: 0.7,
+              color: EmberTheme.textMuted,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  PopupMenuItem<String> _compItem(String value, IconData icon, String label) {
+    return PopupMenuItem<String>(
+      value: value,
+      height: 28,
+      child: Row(
+        children: [
+          Icon(icon, size: 13, color: EmberTheme.textSecondary),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              label,
+              style: const TextStyle(fontSize: 11, color: EmberTheme.textPrimary),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RemovableTagChip extends StatefulWidget {
+  final String tag;
+  final VoidCallback onRemove;
+
+  const _RemovableTagChip({required this.tag, required this.onRemove});
+
+  @override
+  State<_RemovableTagChip> createState() => _RemovableTagChipState();
+}
+
+class _RemovableTagChipState extends State<_RemovableTagChip> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 110),
+        padding: const EdgeInsets.only(left: 6, right: 3, top: 2, bottom: 2),
+        decoration: BoxDecoration(
+          color: EmberTheme.surfaceInput,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: _hovered
+                ? EmberTheme.borderHighlight
+                : EmberTheme.borderMedium,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              widget.tag,
+              style: const TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w500,
+                color: EmberTheme.textPrimary,
+              ),
+            ),
+            const SizedBox(width: 3),
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.onRemove,
+              child: Icon(
+                Icons.close_rounded,
+                size: 11,
+                color: _hovered ? EmberTheme.accentRed : EmberTheme.textMuted,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AddTagPill extends StatefulWidget {
+  const _AddTagPill();
+
+  @override
+  State<_AddTagPill> createState() => _AddTagPillState();
+}
+
+class _AddTagPillState extends State<_AddTagPill> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 110),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        decoration: BoxDecoration(
+          color: _hovered ? EmberTheme.surfaceHover : Colors.transparent,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: _hovered
+                ? EmberTheme.borderHighlight
+                : EmberTheme.borderMedium,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.add_rounded,
+              size: 11,
+              color: _hovered
+                  ? EmberTheme.textPrimary
+                  : EmberTheme.textSecondary,
+            ),
+            const SizedBox(width: 2),
+            Text(
+              'Tag',
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w500,
+                color: _hovered
+                    ? EmberTheme.textPrimary
+                    : EmberTheme.textSecondary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AddComponentButtonSurface extends StatefulWidget {
+  final Color accentColor;
+  const _AddComponentButtonSurface({required this.accentColor});
+
+  @override
+  State<_AddComponentButtonSurface> createState() =>
+      _AddComponentButtonSurfaceState();
+}
+
+class _AddComponentButtonSurfaceState
+    extends State<_AddComponentButtonSurface> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 120),
+        height: 30,
         alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: EmberTheme.surfaceCard,
-          borderRadius: BorderRadius.circular(4),
-          border: Border.all(color: EmberTheme.borderSubtle),
+          color: _hovered ? EmberTheme.surfaceHover : EmberTheme.surfaceCard,
+          borderRadius: BorderRadius.circular(EmberTheme.radiusMd),
+          border: Border.all(
+            color: _hovered
+                ? widget.accentColor.withValues(alpha: 0.6)
+                : EmberTheme.borderMedium,
+          ),
         ),
-        child: const Row(
+        child: Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.add, size: 14, color: EmberTheme.accentEmber),
-            SizedBox(width: 6),
-            Text(
+            Icon(Icons.add_rounded, size: 15, color: widget.accentColor),
+            const SizedBox(width: 6),
+            const Text(
               'Add Component',
               style: TextStyle(
                 fontSize: 11,
