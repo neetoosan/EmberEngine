@@ -62,7 +62,8 @@ class HealthComponent extends EmberComponent {
   /// [push] (metres/second) pushes a 3D one. Returns true if damage was dealt.
   bool damage(double amount, {EmberEntity? source, vm.Vector2? knockback, vm.Vector3? push}) {
     final self = entity;
-    if (self == null || isDead || _invulnerable > 0 || amount <= 0) return false;
+    // NaN or infinite amounts (a broken formula) do nothing, like 0 or less.
+    if (self == null || isDead || _invulnerable > 0 || !amount.isFinite || amount <= 0) return false;
     final sourceTeam = source?.getComponent<HealthComponent>()?.team ?? _teamTag(source);
     if (sourceTeam != null && sourceTeam == team) return false;
 
@@ -92,8 +93,10 @@ class HealthComponent extends EmberComponent {
     notifyListeners();
   }
 
+  /// Adds [amount] health, up to [maxHealth]. Nothing when dead, or when
+  /// [amount] is 0 or less or not a finite number (healing never hurts).
   void heal(double amount) {
-    if (isDead) return;
+    if (isDead || !amount.isFinite || amount <= 0) return;
     health = math.min(maxHealth, health + amount);
     notifyListeners();
   }

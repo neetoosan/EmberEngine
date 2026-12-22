@@ -150,10 +150,32 @@ class GameValues extends ChangeNotifier {
   /// ([GameValueLifetime.saved]) starts as saved on this device, unless
   /// nothing is saved or what is saved doesn't fit it (a wrong type, a state
   /// not in its list).
+  ///
+  /// When the save is still being read ([SaveData.isOpening], e.g. Play
+  /// pressed right after the editor opened a project), saved values start
+  /// at their starting value and nothing is written until it has been read;
+  /// then each takes its saved value, unless the game already changed it.
   void applyAll(Map<Object?, Object?> data) {
     _written.clear();
     _lastWrite = null;
+    final play = ++_play;
     final save = SaveData.instance;
+    if (save.isOpening) {
+      for (final v in _values) {
+        data[v.name] = v.initial;
+      }
+      save.ready.then((_) {
+        if (play != _play) return; // Play started again meanwhile
+        for (final v in _values) {
+          if (v.lifetime != GameValueLifetime.saved) continue;
+          final stored = save.get(v.name);
+          final saved = save.has(v.name) && v.fits(stored) ? stored! : v.initial;
+          if (data[v.name] == v.initial) data[v.name] = saved;
+          _written[v.name] = saved;
+        }
+      });
+      return;
+    }
     for (final v in _values) {
       var value = v.initial;
       if (v.lifetime == GameValueLifetime.saved) {
@@ -176,6 +198,7 @@ class GameValues extends ChangeNotifier {
   /// Only values saved when Play started are synced.
   final Map<String, Object> _written = {};
   double? _lastWrite;
+  int _play = 0;
 
   /// Seconds on a clock that never goes back. Tests replace it.
   static double Function() clock = defaultClock;

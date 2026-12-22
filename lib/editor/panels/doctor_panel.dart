@@ -126,7 +126,11 @@ class _EmberDoctorDialogState extends State<EmberDoctorDialog> {
           return;
         }
         // The scene being edited lives in the engine; the others in the project.
-        ProjectDoctor.addHealth(objects, (scene) => engine.activeScene.name == scene ? engine.activeScene : project.scenes[scene]);
+        final n = ProjectDoctor.addHealth(objects, (scene) => engine.activeScene.name == scene ? engine.activeScene : project.scenes[scene]);
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+            content: Text(n == 0
+                ? 'Nothing to add Health to — open the scene and add it in the Inspector.'
+                : 'Added Health to $n object${n == 1 ? '' : 's'}.')));
         _runDiagnostics();
       },
     );

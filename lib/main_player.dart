@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' show AppExitResponse;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
@@ -175,6 +176,15 @@ class _EmberPlayerAppState extends State<EmberPlayerApp> with WidgetsBindingObse
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) EmberScripts.instance.syncSaved(now: true);
+  }
+
+  /// Closing the window on desktop: write saved values and wait until they
+  /// are on disk before the app exits.
+  @override
+  Future<AppExitResponse> didRequestAppExit() async {
+    EmberScripts.instance.syncSaved(now: true);
+    await SaveData.instance.flush();
+    return AppExitResponse.exit;
   }
 
   @override

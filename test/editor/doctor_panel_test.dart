@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vector_math/vector_math_64.dart';
+import 'package:ember_engine/core/engine_loop.dart';
 import 'package:ember_engine/core/entity.dart';
 import 'package:ember_engine/core/game_script.dart';
 import 'package:ember_engine/core/scene.dart';
@@ -11,10 +12,12 @@ import 'package:ember_engine/editor/hub/template_manifest.dart';
 import 'package:ember_engine/editor/panels/doctor_panel.dart';
 import 'package:ember_engine/editor/project_session.dart';
 import 'package:ember_engine/logic/logic_files.dart';
+import 'package:ember_engine/logic/rows_generator.dart';
 import 'package:ember_engine/logic/rows_model.dart';
 import 'package:ember_engine/scripting/game_values.dart';
 import 'package:ember_engine/subsystems/two_d/sprite_animator.dart';
 import 'package:ember_engine/scripting/script_library.dart';
+import 'package:ember_engine/subsystems/combat/combat.dart';
 import 'package:ember_engine/subsystems/two_d/door.dart';
 import 'package:ember_engine/subsystems/two_d/flame_components.dart';
 import 'package:ember_engine/subsystems/ui/ui_widgets.dart';
@@ -138,6 +141,70 @@ void main() {
     await tester.tap(find.text('Close'));
     await tester.pumpAndSettle();
     expect(find.byType(EmberDoctorDialog), findsNothing);
+  });
+
+  group('6. Add Health', () {
+    EmberProject hurtProject() {
+      final hurt = RowsDoc()
+        ..rows.add(EventRow(id: 'r1', event: BlockUse(id: 'b1', blockId: 'event.frame'), actions: [
+          BlockUse(id: 'b2', blockId: 'act.damage', args: {'who': 'self'}),
+        ]));
+      final p = EmberProject(id: 'h', name: 'Hurt', renderPipeline: RenderPipelineMode.twoD, defaultSceneName: 'Main')
+        ..scripts['Hurt.rows'] = hurt.toJsonText()
+        ..scripts['Hurt.rows.ember'] = generateRows(hurt, logicName: 'Hurt', gameValues: const []).source;
+      p.scenes['Main'] = EmberScene(name: 'Main')
+        ..addEntity(EmberEntity(name: 'Box')
+          ..addComponent(Transform2DComponent(position: Vector2.zero()))
+          ..addComponent(ScriptComponent(scriptName: 'Hurt.rows.ember')));
+      return p;
+    }
+
+    Future<void> openDoctor(WidgetTester tester, EmberProject p, {Map<String, dynamic> Function()? content}) async {
+      tester.view.physicalSize = const Size(1920, 1080);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      EmberEngine.instance.stop();
+      EmberEngine.instance.loadScene(EmberScene(name: 'Elsewhere'));
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (ctx) => ElevatedButton(
+              onPressed: () => EmberDoctorDialog.show(ctx, project: p, content: content, checkExports: false),
+              child: const Text('Open Doctor'),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('Open Doctor'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('says how many objects got Health', (tester) async {
+      final p = hurtProject();
+      await openDoctor(tester, p);
+      await tester.tap(find.text('Add Health'));
+      await tester.pumpAndSettle();
+      expect(find.text('Added Health to 1 object.'), findsOneWidget);
+      expect(p.scenes['Main']!.findByName('Box')!.hasComponent<HealthComponent>(), isTrue);
+    });
+
+    testWidgets('says so when there was nothing it could add Health to', (tester) async {
+      final p = hurtProject();
+      // The Doctor sees an object the project's scenes don't have (an unsaved scene).
+      final content = ProjectSession.contentOf(p);
+      final scenes = Map<String, dynamic>.of(content['scenes'] as Map<String, dynamic>);
+      scenes['Draft'] = (EmberScene(name: 'Draft')
+            ..addEntity(EmberEntity(name: 'Ghost')
+              ..addComponent(Transform2DComponent(position: Vector2.zero()))
+              ..addComponent(ScriptComponent(scriptName: 'Hurt.rows.ember'))))
+          .toJson();
+      p.scenes['Main']!.findByName('Box')!.addComponent(HealthComponent());
+      content['scenes'] = scenes..['Main'] = p.scenes['Main']!.toJson();
+      await openDoctor(tester, p, content: () => content);
+      await tester.tap(find.text('Add Health'));
+      await tester.pumpAndSettle();
+      expect(find.text('Nothing to add Health to — open the scene and add it in the Inspector.'), findsOneWidget);
+    });
   });
 
   group('logic checks', () {

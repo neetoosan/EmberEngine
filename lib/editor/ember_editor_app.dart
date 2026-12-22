@@ -514,6 +514,8 @@ class _EmberEditorAppState extends State<EmberEditorApp> {
     _engine.stop();
     // Sprites resolve against the project folder (template art falls back to the engine bundle).
     EmberAssets.instance.root = ProjectStorage.hasDiskLocation(project) ? project.path : null;
+    // Not awaited: until it is read, Play starts saved values at their
+    // starting value and takes the saved ones once SaveData.ready completes.
     SaveData.instance.open(SaveData.editorName(project.name));
     // Before the scene loads, so its Script Components find their .ember scripts
     EmberScripts.instance.loadAll(project.scripts);

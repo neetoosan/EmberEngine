@@ -530,6 +530,8 @@ class ProjectDoctor {
     var healthUsed = false;
     final healthNotes = <String>[];
     final needHealth = <({String scene, String name})>{};
+    // Objects the health checks looked at: "passed" only means something then.
+    var healthChecked = 0;
     final cameraNotes = <String>[];
     final cameraScenes = _scenesWithCamera(input);
 
@@ -590,6 +592,7 @@ class ProjectDoctor {
           // Hurting, healing or watching this object's health: a warning
           // with a fix (it does nothing without Health, but runs).
           if (_healthOnSelf(def, use)) {
+            healthChecked += users.length;
             for (final o in users.where((o) => !o.components.any((c) => c.$1 == 'Health'))) {
               final label = const {'act.damage': 'Hurt this object', 'act.heal': 'Heal this object', 'act.defeat': "Take all of this object's health"}[def.id] ?? _labelOf(def);
               healthNotes.add('${where(use.id)}: "$label" needs Health on ${o.name} (${o.scene})');
@@ -597,18 +600,30 @@ class ProjectDoctor {
               missing.add(o);
             }
           }
-          if (def.id == 'act.damage' && row.event.blockId == 'event.touched' && (use.args['who'] ?? def.slot('who')!.defaultValue) == 'other') {
+          final touchedLabel = _touchedLabels[def.id];
+          if (touchedLabel != null && row.event.blockId == 'event.touched' && (use.args['who'] ?? def.slot('who')!.defaultValue) == 'other') {
             final filter = row.event.args['who'] ?? BlockCatalog.instance.byId('event.touched')!.slot('who')!.defaultValue;
             final kind = filter is Map ? filter['kind'] : null, what = filter is Map ? '${filter['value'] ?? ''}' : '';
-            final victims = [
+            final touched = [
               for (final v in objects)
-                if (((kind == 'tag' && v.tags.contains(what)) || (kind == 'name' && v.name == what)) && _teamOf(v, health: true) != null) v,
+                if ((kind == 'tag' && v.tags.contains(what)) || (kind == 'name' && v.name == what)) v,
             ];
-            for (final o in users) {
-              final team = _teamOf(o);
-              if (team == null || victims.isEmpty || victims.any((v) => _teamOf(v, health: true) != team)) continue;
-              healthNotes.add('${where(use.id)}: ${o.name} (${o.scene}) and every object ${kind == 'name' ? 'called' : 'tagged'} "$what" are on team "$team". '
-                  "They're on the same team, so nothing gets hurt.");
+            final victims = [for (final v in touched) if (_teamOf(v, health: true) != null) v];
+            if (users.isNotEmpty) healthChecked += touched.length;
+            // What it touches can't be hurt or healed: nothing has Health.
+            if (users.isNotEmpty && touched.isNotEmpty && victims.isEmpty) {
+              healthNotes.add('${where(use.id)}: "$touchedLabel": nothing ${kind == 'name' ? 'called' : 'tagged'} "$what" has Health '
+                  '(${touched.map((v) => '${v.name} (${v.scene})').join(', ')})');
+              needHealth.addAll([for (final v in touched) (scene: v.scene, name: v.name)]);
+            }
+            // Only hurting checks teams: healing a teammate is fine, taking all health ignores them.
+            if (def.id == 'act.damage') {
+              for (final o in users) {
+                final team = _teamOf(o);
+                if (team == null || victims.isEmpty || victims.any((v) => _teamOf(v, health: true) != team)) continue;
+                healthNotes.add('${where(use.id)}: ${o.name} (${o.scene}) and every object ${kind == 'name' ? 'called' : 'tagged'} "$what" are on team "$team". '
+                    "They're on the same team, so nothing gets hurt.");
+              }
             }
           }
           for (final need in def.requires) {
@@ -726,8 +741,12 @@ class ProjectDoctor {
         DiagnosticReportItem(
           title: 'Logic health',
           category: 'Logic',
-          status: healthNotes.isEmpty ? HealthStatus.passed : HealthStatus.warning,
-          details: healthNotes.isEmpty ? 'Objects using health blocks have Health, and they can hurt what they touch.' : _list(healthNotes),
+          status: healthNotes.isNotEmpty ? HealthStatus.warning : (healthChecked > 0 ? HealthStatus.passed : HealthStatus.info),
+          details: healthNotes.isNotEmpty
+              ? _list(healthNotes)
+              : (healthChecked > 0
+                  ? 'Objects using health blocks have Health, and they can hurt what they touch.'
+                  : 'Health blocks are used, but no object using them (or touched by them) was found to check.'),
           recommendation: healthNotes.isEmpty
               ? null
               : 'Add Health to the objects, and give the ones that hurt each other different teams (Health → Team).',
@@ -747,6 +766,13 @@ class ProjectDoctor {
     ];
   }
 
+  /// Health blocks acting on "the thing it touched", as the Doctor names them.
+  static const _touchedLabels = {
+    'act.damage': 'Hurt the thing it touched',
+    'act.heal': 'Heal the thing it touched',
+    'act.defeat': "Take all of the thing it touched's health",
+  };
+
   /// Blocks about health (and the two Health events).
   static const _healthBlocks = {'act.damage', 'act.heal', 'act.defeat', 'val.health', 'val.maxHealth', 'event.damaged', 'event.dies'};
 
@@ -762,7 +788,10 @@ class ProjectDoctor {
   /// null when it has neither (or, with [health], no Health: it can't be hurt).
   static String? _teamOf(({String scene, String name, Set<String> tags, List<(String, Map<String, dynamic>)> components}) o, {bool health = false}) {
     final h = o.components.where((c) => c.$1 == 'Health').firstOrNull;
-    if (h != null) return h.$2['team'] as String? ?? 'monster';
+    if (h != null) {
+      final team = h.$2['team'];
+      return team is String ? team : 'monster'; // a hand-edited file may hold anything
+    }
     if (health) return null;
     for (final t in o.tags) {
       if (t.startsWith('team:')) return t.substring(5);

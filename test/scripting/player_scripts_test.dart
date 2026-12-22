@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -80,6 +81,17 @@ void main() {
     expect(EmberScripts.instance.problems, isEmpty);
 
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+
+    // Closing the window: saved values are written and flushed before it closes.
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(SaveData.instance.getInt('best'), lessThan(EmberScripts.instance.gameData['best'] as int));
+    // The exit waits for the write (a real future): run it outside the fake clock.
+    final response = await tester.runAsync(() => tester.binding.handleRequestAppExit());
+    expect(response, AppExitResponse.exit);
+    expect(SaveData.instance.getInt('best'), EmberScripts.instance.gameData['best']);
+
     EmberEngine.instance.stop();
     await tester.pumpWidget(const SizedBox());
   });

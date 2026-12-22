@@ -204,7 +204,8 @@ const List<BlockDef> _friendly = [
   BlockDef(
       id: 'event.dies', kind: BlockKind.event, category: 'Events', icon: '💀', label: 'When its health runs out', code: '',
       callback: 'onDeath(killer)', requires: ['HealthComponent'],
-      help: 'An object tagged player stays in the game: choose what happens, like Restart the game.'),
+      help: 'An object whose Health has Remove On Death off stays in the game (Health added by blocks to a player has it off): '
+          'choose what happens, like Restart the game. Otherwise it is removed.'),
   // Runs after the Platformer Controller moved (rows_generator.dart), only with 'Run and jump' in the logic.
   BlockDef(
       id: 'event.jumps', kind: BlockKind.event, category: 'Events', icon: '⤒', label: 'When it jumps', code: '_ctlJumped',

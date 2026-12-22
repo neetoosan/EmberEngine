@@ -21,7 +21,8 @@ class SaveData {
   SharedPreferences? _prefs;
   String? _webKey;
   String? _name;
-  Future<void> _pendingWrite = Future.value();
+  /// Writes not yet finished, in order; null once they all have.
+  Future<void>? _pendingWrite;
 
   /// The save the editor's Play uses for [project], so playing in the editor
   /// never touches the exported game's own save.
@@ -44,9 +45,69 @@ class SaveData {
   /// memory only). Tests use it to count writes.
   int writes = 0;
 
+  /// The save file's name for [gameName]: the name with only letters,
+  /// digits, spaces, `_` and `-` kept. When that changes the name (accents,
+  /// other alphabets, punctuation like the editor's "(editor)"), a short
+  /// hash of the whole name follows a `~`, which no kept name can contain:
+  /// "ゲーム" and "ゲーム (editor)" get files of their own, and a game called
+  /// "Flap editor" never shares the editor's save of "Flap".
+  static String fileNameFor(String gameName) {
+    final safe = _sanitize(gameName);
+    if (safe == gameName && safe.isNotEmpty) return '$safe.json';
+    return '${safe.isEmpty ? 'game' : safe}~${_hash(gameName)}.json';
+  }
+
+  static String _sanitize(String gameName) => gameName.replaceAll(RegExp(r'[^A-Za-z0-9_\- ]'), '').trim();
+
+  /// The file name older Embers used (only the kept characters): read when
+  /// the new file isn't there yet.
+  static String _oldFileNameFor(String gameName) {
+    final safe = _sanitize(gameName);
+    return '${safe.isEmpty ? 'game' : safe}.json';
+  }
+
+  /// 32-bit FNV-1a of the UTF-8 name, as 8 hex digits (stable everywhere).
+  static String _hash(String text) {
+    var h = 0x811c9dc5;
+    for (final b in utf8.encode(text)) {
+      h = ((h ^ b) * 0x01000193) & 0xffffffff;
+    }
+    return h.toRadixString(16).padLeft(8, '0');
+  }
+
+  Future<void> _opening = Future.value();
+  bool _isOpening = false;
+
+  /// True while [open] is still reading the save: values aren't there yet.
+  bool get isOpening => _isOpening;
+
+  /// Completes when the save being opened has been read.
+  Future<void> get ready => _opening;
+
   /// Loads the save file for [gameName]. Until this completes (or if storage
   /// is unavailable, e.g. in tests or on the web) values live in memory only.
-  Future<void> open(String gameName) async {
+  /// A file that can't be read is kept as `<file>.bad`, and saving goes on.
+  Future<void> open(String gameName) {
+    final f = _open(gameName);
+    _opening = f;
+    _isOpening = true;
+    return f.whenComplete(() {
+      if (identical(_opening, f)) _isOpening = false;
+    });
+  }
+
+  /// The values in [file], or null when it isn't a JSON object.
+  static Future<Map<String, dynamic>?> _read(File file) async {
+    try {
+      final decoded = jsonDecode(await file.readAsString());
+      return decoded is Map<String, dynamic> ? decoded : null;
+    } catch (_) {
+      // Not JSON, or not even text.
+      return null;
+    }
+  }
+
+  Future<void> _open(String gameName) async {
     _values.clear();
     _file = null;
     _prefs = null;
@@ -72,11 +133,24 @@ class SaveData {
     try {
       final base = await supportDirectory();
       final dir = await Directory('${base.path}${Platform.pathSeparator}EmberSaves').create(recursive: true);
-      final safe = gameName.replaceAll(RegExp(r'[^A-Za-z0-9_\- ]'), '').trim();
-      final file = File('${dir.path}${Platform.pathSeparator}${safe.isEmpty ? 'game' : safe}.json');
+      final file = File('${dir.path}${Platform.pathSeparator}${fileNameFor(gameName)}');
+      final old = File('${dir.path}${Platform.pathSeparator}${_oldFileNameFor(gameName)}');
       if (await file.exists()) {
-        final decoded = jsonDecode(await file.readAsString());
-        if (decoded is Map<String, dynamic>) _values.addAll(decoded);
+        final stored = await _read(file);
+        if (stored != null) {
+          _values.addAll(stored);
+        } else {
+          // Damaged (a crash mid-write in an older Ember, a hand edit): keep it aside, start empty.
+          try {
+            await file.rename('${file.path}.bad');
+          } catch (_) {
+            // Can't move it aside: the next write replaces it.
+          }
+        }
+      } else if (old.path != file.path && await old.exists()) {
+        // Saved by an older Ember under the plain name: carry it over (written to the new file from now on).
+        final stored = await _read(old);
+        if (stored != null) _values.addAll(stored);
       }
       _file = file;
     } catch (_) {
@@ -142,19 +216,32 @@ class SaveData {
     final prefs = _prefs, webKey = _webKey;
     if (prefs != null && webKey != null) {
       final snapshot = jsonEncode(_values);
-      _pendingWrite = _pendingWrite.then((_) => prefs.setString(webKey, snapshot)).then((_) {}, onError: (Object _) {});
+      _queue(() => prefs.setString(webKey, snapshot));
       return;
     }
     final file = _file;
     if (file == null) return;
     final snapshot = jsonEncode(_values);
-    _pendingWrite = _pendingWrite
-        .then((_) => file.writeAsString(snapshot, flush: true))
-        .then((_) {}, onError: (Object _) {});
+    // Written next to it, then moved over it: a crash mid-write never leaves half a file.
+    final tmp = File('${file.path}.tmp');
+    _queue(() async {
+      await tmp.writeAsString(snapshot, flush: true);
+      await tmp.rename(file.path);
+    });
   }
 
-  /// Completes when all pending writes have reached disk.
-  Future<void> flush() => _pendingWrite;
+  void _queue(Future<void> Function() write) {
+    late final Future<void> next;
+    next = (_pendingWrite ?? Future<void>.value()).then((_) => write()).then((_) {}, onError: (Object _) {}).whenComplete(() {
+      if (identical(_pendingWrite, next)) _pendingWrite = null;
+    });
+    _pendingWrite = next;
+  }
+
+  /// Completes when all pending writes have reached disk. With none pending
+  /// it is a new, already finished future (never one left over from an
+  /// earlier write).
+  Future<void> flush() => _pendingWrite ?? Future<void>.value();
 }
 
 /// Numbered save-game slots on top of [SaveData] (title-screen "Continue",

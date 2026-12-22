@@ -237,6 +237,8 @@ void main() {
 
   group('5. persistence', () {
     late Directory temp;
+    String inSaves(String file) => '${temp.path}${Platform.pathSeparator}EmberSaves${Platform.pathSeparator}$file';
+
     setUp(() => temp = Directory.systemTemp.createTempSync('ember_saves_'));
     tearDown(() async {
       await save.flush();
@@ -260,6 +262,80 @@ void main() {
       await save.open('Persist');
       scripts.beginPlay();
       expect(scripts.gameData['best'], 42);
+    });
+
+    test('a damaged save file is set aside as .bad; the game still opens and saves', () async {
+      SaveData.supportDirectory = () async => temp;
+      Directory(inSaves('')).createSync(recursive: true);
+      File(inSaves('Broken.json')).writeAsStringSync('{"best": 4, oops');
+      await save.open('Broken');
+      expect(save.has('best'), isFalse);
+      expect(File(inSaves('Broken.json.bad')).readAsStringSync(), '{"best": 4, oops');
+      save.setInt('best', 9);
+      await save.flush();
+      expect(jsonDecode(File(inSaves('Broken.json')).readAsStringSync()), {'best': 9});
+      await save.open('Broken');
+      expect(save.getInt('best'), 9);
+    });
+
+    test('a write goes through a .tmp file and leaves none behind', () async {
+      SaveData.supportDirectory = () async => temp;
+      await save.open('Tidy');
+      for (var i = 0; i < 5; i++) {
+        save.setInt('n', i);
+      }
+      await save.flush();
+      expect(jsonDecode(File(inSaves('Tidy.json')).readAsStringSync()), {'n': 4});
+      expect(Directory(inSaves('')).listSync().map((f) => f.uri.pathSegments.last), ['Tidy.json']);
+    });
+
+    test('names the sanitizer would change get distinct files; plain names keep theirs', () async {
+      expect(SaveData.fileNameFor('Persist'), 'Persist.json');
+      final names = ['ゲーム', 'ゲーム (editor)', 'ゲーム2', 'Flap editor', SaveData.editorName('Flap'), 'Flap: editor', '', '???'];
+      final files = {for (final n in names) SaveData.fileNameFor(n)};
+      expect(files, hasLength(names.length));
+      expect(SaveData.fileNameFor('ゲーム'), SaveData.fileNameFor('ゲーム'), reason: 'stable');
+      expect(SaveData.fileNameFor('Flap editor'), 'Flap editor.json');
+
+      SaveData.supportDirectory = () async => temp;
+      await save.open('ゲーム');
+      save.setInt('best', 1);
+      await save.open(SaveData.editorName('ゲーム'));
+      expect(save.has('best'), isFalse, reason: 'the editor save is apart');
+      save.setInt('best', 2);
+      await save.flush();
+      await save.open('ゲーム');
+      expect(save.getInt('best'), 1);
+    });
+
+    test('a save under the old file name is read, then written under the new one', () async {
+      SaveData.supportDirectory = () async => temp;
+      Directory(inSaves('')).createSync(recursive: true);
+      // Before: "My Game!" was saved as "My Game.json".
+      File(inSaves('My Game.json')).writeAsStringSync('{"best": 12}');
+      await save.open('My Game!');
+      expect(save.getInt('best'), 12);
+      save.setInt('best', 13);
+      await save.flush();
+      expect(jsonDecode(File(inSaves(SaveData.fileNameFor('My Game!'))).readAsStringSync()), {'best': 13});
+      await save.open('My Game!');
+      expect(save.getInt('best'), 13, reason: 'the new file wins once it exists');
+    });
+
+    test('Play started while the save is still opening gets the saved values once it opens, and writes nothing before', () async {
+      SaveData.supportDirectory = () async => temp;
+      Directory(inSaves('')).createSync(recursive: true);
+      File(inSaves('Slow.json')).writeAsStringSync('{"best": 5}');
+      GameValues.instance.set([best]);
+      final opening = save.open('Slow');
+      scripts.beginPlay();
+      expect(scripts.gameData['best'], 0, reason: 'not read yet');
+      GameValues.instance.sync(scripts.gameData, now: true);
+      await opening;
+      await Future<void>.delayed(Duration.zero);
+      expect(scripts.gameData['best'], 5);
+      await save.flush();
+      expect(jsonDecode(File(inSaves('Slow.json')).readAsStringSync()), {'best': 5}, reason: 'the starting 0 was never written');
     });
 
     test('web: a fake SharedPreferences holds the JSON under EmberSaves/<game>', () async {
@@ -313,8 +389,9 @@ void main() {
       GameValues.instance.sync(scripts.gameData, now: true);
       await save.flush();
       final dir = '${temp.path}${Platform.pathSeparator}EmberSaves${Platform.pathSeparator}';
-      expect(File('${dir}Flap editor.json').existsSync(), isTrue);
+      expect(File('$dir${SaveData.fileNameFor('Flap (editor)')}').existsSync(), isTrue);
       expect(File('${dir}Flap.json').existsSync(), isFalse);
+      expect(File('${dir}Flap editor.json').existsSync(), isFalse, reason: 'a game called "Flap editor" keeps its own save');
     });
 
     test('"Forget saved values" removes only the saved game-value keys', () {

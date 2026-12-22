@@ -334,4 +334,108 @@ void main() {
       expect(after.where((i) => i.title == 'Logic health' && i.status != HealthStatus.passed), isEmpty);
     });
   });
+
+  group('review fixes', () {
+    Future<List<DiagnosticReportItem>> doctor(EmberProject p, {void Function(List<({String scene, String name})>)? onAddHealth, void Function(Map<String, dynamic>)? edit}) {
+      final content = ProjectSession.contentOf(p);
+      edit?.call(content);
+      return ProjectDoctor.run(DoctorInput.fromContent(content), checkExports: false, assetExists: (_) async => true, onAddHealth: onAddHealth);
+    }
+
+    EmberProject touchProject(RowsDoc logic, {HealthComponent? heroHealth}) {
+      final p = EmberProject(id: 't', name: 'T', renderPipeline: RenderPipelineMode.twoD, defaultSceneName: 'Main');
+      p.scripts['Spike.rows'] = logic.toJsonText();
+      p.scripts['Spike.rows.ember'] = generate(logic, 'Spike');
+      p.scenes['Main'] = EmberScene(name: 'Main')
+        ..addEntity(box('Hero', Vector2.zero(), tags: {'player'}, health: heroHealth))
+        ..addEntity(box('Spike', Vector2(50, 0), script: 'Spike.rows.ember'));
+      return p;
+    }
+
+    test('1. spikes hurting a player that has no Health: a warning, and Add Health fixes it', () async {
+      final p = touchProject(spikeLogic());
+      List<({String scene, String name})>? asked;
+      final item = (await doctor(p, onAddHealth: (o) => asked = o)).firstWhere((i) => i.title == 'Logic health');
+      expect(item.status, HealthStatus.warning);
+      expect(item.details, contains('"Hurt the thing it touched": nothing tagged "player" has Health (Hero (Main))'));
+      expect(item.actionLabel, 'Add Health');
+      item.action!();
+      expect(asked, [(scene: 'Main', name: 'Hero')]);
+      ProjectDoctor.addHealth(asked!, (s) => p.scenes[s]);
+      expect(p.scenes['Main']!.findByName('Hero')!.getComponent<HealthComponent>()!.team, 'player');
+      expect((await doctor(p)).firstWhere((i) => i.title == 'Logic health').status, HealthStatus.passed);
+    });
+
+    test('1. healing or taking all health of the thing it touched has the same check', () async {
+      for (final (block, label) in [('act.heal', 'Heal the thing it touched'), ('act.defeat', "Take all of the thing it touched's health")]) {
+        final logic = RowsDoc()
+          ..rows.add(EventRow(id: 'r1', event: b('b1', 'event.touched', {'who': {'kind': 'tag', 'value': 'player'}}), actions: [b('b2', block, {'who': 'other'})]));
+        final item = (await doctor(touchProject(logic))).firstWhere((i) => i.title == 'Logic health');
+        expect(item.status, HealthStatus.warning, reason: block);
+        expect(item.details, contains('"$label": nothing tagged "player" has Health (Hero (Main))'));
+      }
+    });
+
+    test('1. "passed" only when an object was actually checked', () async {
+      final logic = RowsDoc()..rows.add(EventRow(id: 'r1', event: b('b1', 'event.frame'), actions: [b('b2', 'act.heal')]));
+      final p = EmberProject(id: 'u', name: 'U', renderPipeline: RenderPipelineMode.twoD, defaultSceneName: 'Main');
+      p.scripts['Unused.rows'] = logic.toJsonText();
+      p.scripts['Unused.rows.ember'] = generate(logic, 'Unused');
+      p.scenes['Main'] = EmberScene(name: 'Main')..addEntity(box('Lonely', Vector2.zero()));
+      final item = (await doctor(p)).firstWhere((i) => i.title == 'Logic health');
+      expect(item.status, HealthStatus.info);
+      expect(item.details, isNot(contains('Objects using health blocks have Health')));
+    });
+
+    test('7. a hand-edited team that is not text counts as "monster"', () async {
+      final p = touchProject(spikeLogic(tag: 'enemy'));
+      p.scenes['Main']!
+        ..addEntity(box('Slime', Vector2.zero(), tags: {'enemy'}, health: HealthComponent()))
+        ..findByName('Spike')!.addComponent(HealthComponent());
+      final items = await doctor(p, edit: (content) {
+        for (final e in (content['scenes']['Main']['entities'] as List).cast<Map>()) {
+          for (final c in (e['components'] as List).cast<Map>()) {
+            if (c['type'] == 'Health') (c['data'] as Map)['team'] = 5;
+          }
+        }
+      });
+      expect(items.firstWhere((i) => i.title == 'Logic health').details, contains("They're on the same team"));
+    });
+
+    test('4. heal and damage ignore amounts that are not finite, and amounts at or below 0', () {
+      final h = HealthComponent(maxHealth: 3, invulnerableTime: 0);
+      final e = EmberEntity(name: 'E')..addComponent(h);
+      expect(e.getComponent<HealthComponent>(), same(h));
+      h.heal(-5);
+      expect(h.health, 3);
+      h.heal(double.nan);
+      expect(h.health, 3);
+      expect(h.damage(double.nan), isFalse);
+      expect(h.damage(double.infinity), isFalse);
+      expect(h.damage(-1), isFalse);
+      expect(h.health, 3);
+      h.damage(1);
+      h.heal(double.infinity);
+      expect(h.health, 2);
+      h.heal(0);
+      expect(h.health, 2);
+    });
+
+    test('4. from a script: heal(-5) does not drive health to 0 without a death', () {
+      scripts.loadAll({'k.ember': 'void onStart() { self.health.heal(-5); }'});
+      final e = EmberEntity(name: 'K')
+        ..addComponent(Transform2DComponent(position: Vector2.zero()))
+        ..addComponent(HealthComponent(destroyOnDeath: false))
+        ..addComponent(ScriptComponent(scriptName: 'k.ember'));
+      engine.loadScene(EmberScene(name: 'S')..addEntity(e));
+      steps(1);
+      expect(e.getComponent<HealthComponent>()!.health, 3);
+    });
+
+    test('5. "When its health runs out" help does not promise the player always stays', () {
+      final help = BlockCatalog.instance.byId('event.dies')!.help!;
+      expect(help, contains('Remove On Death'));
+      expect(help, isNot(contains('An object tagged player stays')));
+    });
+  });
 }
