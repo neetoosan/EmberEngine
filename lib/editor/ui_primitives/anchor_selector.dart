@@ -18,8 +18,8 @@ class FlameAnchorSelector extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: EmberTheme.surfaceCard,
-        borderRadius: BorderRadius.circular(4),
+        color: EmberTheme.surfaceInput,
+        borderRadius: BorderRadius.circular(EmberTheme.radiusSm),
         border: Border.all(color: EmberTheme.borderSubtle),
       ),
       child: Column(
@@ -39,23 +39,79 @@ class FlameAnchorSelector extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: anchors.map((anchor) {
-        final isSelected = anchor == currentAnchor;
-        return Tooltip(
-          message: anchor.displayName,
+        return _AnchorCell(
+          anchor: anchor,
+          isSelected: anchor == currentAnchor,
+          isCenter: anchor == EmberAnchor.center,
+          onTap: () => onSelected(anchor),
+        );
+      }).toList(),
+    );
+  }
+}
+
+class _AnchorCell extends StatefulWidget {
+  final EmberAnchor anchor;
+  final bool isSelected;
+  final bool isCenter;
+  final VoidCallback onTap;
+
+  const _AnchorCell({
+    required this.anchor,
+    required this.isSelected,
+    required this.isCenter,
+    required this.onTap,
+  });
+
+  @override
+  State<_AnchorCell> createState() => _AnchorCellState();
+}
+
+class _AnchorCellState extends State<_AnchorCell> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = widget.isSelected
+        ? EmberTheme.accentFlame
+        : (_hovered ? EmberTheme.textSecondary : EmberTheme.borderHighlight);
+
+    return Tooltip(
+      message: widget.anchor.displayName,
+      child: Semantics(
+        button: true,
+        selected: widget.isSelected,
+        label: 'Anchor ${widget.anchor.displayName}',
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() => _hovered = false),
           child: GestureDetector(
-            onTap: () => onSelected(anchor),
-            child: Container(
+            onTap: widget.onTap,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 110),
               width: 14,
               height: 14,
               margin: const EdgeInsets.symmetric(horizontal: 1.5),
               decoration: BoxDecoration(
-                color: isSelected ? EmberTheme.accentFlame : EmberTheme.borderHighlight,
-                borderRadius: BorderRadius.circular(2),
+                color: color,
+                borderRadius: BorderRadius.circular(2.5),
+                border: widget.isCenter && !widget.isSelected
+                    ? Border.all(color: EmberTheme.textMuted, width: 1)
+                    : null,
+                boxShadow: widget.isSelected
+                    ? [
+                        BoxShadow(
+                          color: EmberTheme.accentFlame.withValues(alpha: 0.45),
+                          blurRadius: 6,
+                        ),
+                      ]
+                    : null,
               ),
             ),
           ),
-        );
-      }).toList(),
+        ),
+      ),
     );
   }
 }

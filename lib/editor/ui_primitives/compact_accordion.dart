@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../theme/ember_theme.dart';
+import 'compact_controls.dart';
 
 /// Ultra-thin, minimalist accordion header and collapsible body for component cards.
 class CompactAccordion extends StatefulWidget {
@@ -28,6 +29,8 @@ class CompactAccordion extends StatefulWidget {
 
 class _CompactAccordionState extends State<CompactAccordion> {
   late bool _isExpanded;
+  bool _headerHovered = false;
+  bool _removeHovered = false;
 
   @override
   void initState() {
@@ -41,71 +44,121 @@ class _CompactAccordionState extends State<CompactAccordion> {
       margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
         color: EmberTheme.surfaceCard,
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: EmberTheme.borderSubtle),
+        borderRadius: BorderRadius.circular(EmberTheme.radiusMd),
+        border: Border.all(
+          color: _headerHovered
+              ? EmberTheme.borderHighlight
+              : EmberTheme.borderSubtle,
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           // Header Bar
-          InkWell(
-            onTap: () => setState(() => _isExpanded = !_isExpanded),
-            borderRadius: BorderRadius.circular(4),
-            child: Container(
-              height: 28,
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-              child: Row(
-                children: [
-                  Icon(
-                    _isExpanded ? Icons.arrow_drop_down : Icons.arrow_right,
-                    size: 16,
-                    color: EmberTheme.textSecondary,
+          MouseRegion(
+            onEnter: (_) => setState(() => _headerHovered = true),
+            onExit: (_) => setState(() => _headerHovered = false),
+            child: InkWell(
+              onTap: () => setState(() => _isExpanded = !_isExpanded),
+              borderRadius: BorderRadius.vertical(
+                top: const Radius.circular(EmberTheme.radiusMd - 1),
+                bottom: _isExpanded
+                    ? Radius.zero
+                    : const Radius.circular(EmberTheme.radiusMd - 1),
+              ),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 110),
+                height: 30,
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                decoration: BoxDecoration(
+                  color: _headerHovered
+                      ? EmberTheme.surfaceHover
+                      : EmberTheme.surfaceElevated,
+                  borderRadius: BorderRadius.vertical(
+                    top: const Radius.circular(EmberTheme.radiusMd - 1),
+                    bottom: _isExpanded
+                        ? Radius.zero
+                        : const Radius.circular(EmberTheme.radiusMd - 1),
                   ),
-                  const SizedBox(width: 4),
-                  Icon(widget.icon, size: 13, color: EmberTheme.textSecondary),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      widget.title,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: EmberTheme.textPrimary,
+                ),
+                child: Row(
+                  children: [
+                    AnimatedRotation(
+                      turns: _isExpanded ? 0.25 : 0.0,
+                      duration: const Duration(milliseconds: 140),
+                      curve: Curves.easeOutCubic,
+                      child: const Icon(
+                        Icons.chevron_right_rounded,
+                        size: 16,
+                        color: EmberTheme.textSecondary,
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                     ),
-                  ),
-                  if (widget.onEnableChanged != null)
-                    GestureDetector(
-                      onTap: () => widget.onEnableChanged!(!widget.isEnabled),
-                      child: Container(
-                        width: 14,
-                        height: 14,
-                        margin: const EdgeInsets.symmetric(horizontal: 4),
-                        decoration: BoxDecoration(
-                          color: widget.isEnabled ? EmberTheme.accentGreen : Colors.transparent,
-                          borderRadius: BorderRadius.circular(2),
-                          border: Border.all(
-                            color: widget.isEnabled ? EmberTheme.accentGreen : EmberTheme.textMuted,
-                            width: 1,
+                    const SizedBox(width: 3),
+                    Icon(
+                      widget.icon,
+                      size: 13,
+                      color: widget.isEnabled
+                          ? EmberTheme.textSecondary
+                          : EmberTheme.textMuted,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: AnimatedOpacity(
+                        duration: const Duration(milliseconds: 120),
+                        opacity: widget.isEnabled ? 1.0 : 0.55,
+                        child: Text(
+                          widget.title,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: EmberTheme.textPrimary,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                    if (widget.onEnableChanged != null)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 4),
+                        child: EmberCheckbox(
+                          value: widget.isEnabled,
+                          onChanged: widget.onEnableChanged,
+                          tooltip: widget.isEnabled
+                              ? 'Disable ${widget.title}'
+                              : 'Enable ${widget.title}',
+                        ),
+                      ),
+                    if (widget.onRemove != null)
+                      Tooltip(
+                        message: 'Remove component',
+                        child: MouseRegion(
+                          onEnter: (_) => setState(() => _removeHovered = true),
+                          onExit: (_) => setState(() => _removeHovered = false),
+                          child: InkWell(
+                            onTap: widget.onRemove,
+                            borderRadius: BorderRadius.circular(3),
+                            child: Container(
+                              padding: const EdgeInsets.all(3),
+                              decoration: BoxDecoration(
+                                color: _removeHovered
+                                    ? EmberTheme.accentRed.withValues(alpha: 0.16)
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(3),
+                              ),
+                              child: Icon(
+                                Icons.close_rounded,
+                                size: 12,
+                                color: _removeHovered
+                                    ? EmberTheme.accentRed
+                                    : EmberTheme.textMuted,
+                              ),
+                            ),
                           ),
                         ),
-                        child: widget.isEnabled
-                            ? const Icon(Icons.check, size: 10, color: Colors.black)
-                            : null,
                       ),
-                    ),
-                  if (widget.onRemove != null)
-                    InkWell(
-                      onTap: widget.onRemove,
-                      borderRadius: BorderRadius.circular(2),
-                      child: const Padding(
-                        padding: EdgeInsets.all(2),
-                        child: Icon(Icons.close, size: 12, color: EmberTheme.textMuted),
-                      ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

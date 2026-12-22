@@ -28,8 +28,8 @@ class Vector3Field extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (label != null) ...[
-          Text(label!, style: EmberTheme.headerStyle),
-          const SizedBox(height: 4),
+          Text(label!, style: EmberTheme.labelStyle),
+          const SizedBox(height: 3),
         ],
         Row(
           children: [

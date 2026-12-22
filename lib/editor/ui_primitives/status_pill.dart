@@ -21,12 +21,15 @@ class StatusPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final accent = accentColor ?? EmberTheme.accentEmber;
+    final dotColor = fps >= 55
+        ? EmberTheme.accentGreen
+        : (fps >= 30 ? EmberTheme.accentAmber : EmberTheme.accentRed);
 
     return Container(
       height: 24,
-      padding: const EdgeInsets.symmetric(horizontal: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 9),
       decoration: BoxDecoration(
-        color: EmberTheme.surfaceCard.withValues(alpha: 0.9),
+        color: EmberTheme.surfaceInput,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: EmberTheme.borderSubtle),
       ),
@@ -38,8 +41,14 @@ class StatusPill extends StatelessWidget {
             width: 6,
             height: 6,
             decoration: BoxDecoration(
-              color: fps >= 55 ? EmberTheme.accentGreen : EmberTheme.accentAmber,
+              color: dotColor,
               shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: dotColor.withValues(alpha: 0.45),
+                  blurRadius: 4,
+                ),
+              ],
             ),
           ),
           const SizedBox(width: 6),
@@ -47,60 +56,46 @@ class StatusPill extends StatelessWidget {
           // FPS
           Text(
             '${fps.toInt()} FPS',
-            style: EmberTheme.codeStyle.copyWith(
-              fontSize: 10,
-              fontWeight: FontWeight.bold,
+            style: EmberTheme.monoSmallStyle.copyWith(
+              fontWeight: FontWeight.w700,
               color: EmberTheme.textPrimary,
             ),
           ),
-          const SizedBox(width: 6),
-          Text(
-            '|',
-            style: TextStyle(color: EmberTheme.textMuted.withValues(alpha: 0.5), fontSize: 10),
-          ),
-          const SizedBox(width: 6),
+          _divider(),
 
           // Frame Time
           Text(
             '${frameTimeMs.toStringAsFixed(1)}ms',
-            style: EmberTheme.codeStyle.copyWith(
-              fontSize: 10,
-              color: EmberTheme.textSecondary,
-            ),
+            style: EmberTheme.monoSmallStyle,
           ),
-          const SizedBox(width: 6),
-          Text(
-            '|',
-            style: TextStyle(color: EmberTheme.textMuted.withValues(alpha: 0.5), fontSize: 10),
-          ),
-          const SizedBox(width: 6),
+          _divider(),
 
           // Dimension Mode
           Text(
             modeName,
-            style: TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w600,
+            style: EmberTheme.monoSmallStyle.copyWith(
+              fontWeight: FontWeight.w700,
               color: accent,
             ),
           ),
-          const SizedBox(width: 6),
-          Text(
-            '|',
-            style: TextStyle(color: EmberTheme.textMuted.withValues(alpha: 0.5), fontSize: 10),
-          ),
-          const SizedBox(width: 6),
+          _divider(),
 
           // Entity Count
           Text(
             '$entityCount Ent',
-            style: EmberTheme.codeStyle.copyWith(
-              fontSize: 10,
-              color: EmberTheme.textSecondary,
-            ),
+            style: EmberTheme.monoSmallStyle,
           ),
         ],
       ),
+    );
+  }
+
+  Widget _divider() {
+    return Container(
+      width: 1,
+      height: 10,
+      margin: const EdgeInsets.symmetric(horizontal: 6),
+      color: EmberTheme.borderMedium,
     );
   }
 }
