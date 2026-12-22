@@ -1,7 +1,9 @@
 /// "Platformer Blocks": the 2D Platformer Adventure level, played the same
 /// way, but the hero, the coins and the HUD are Logic rows instead of Ember
 /// Scripts. No custom code. It adds two spikes and three hearts: health
-/// blocks with no code either.
+/// blocks with no code either. And two slimes made with the enemy blocks:
+/// one walks back and forth, one walks toward the hero when it comes near.
+/// Landing on a slime defeats it; touching it from the side costs a heart.
 library;
 
 import 'dart:convert';
@@ -17,7 +19,9 @@ import '../logic/rows_generator.dart';
 import '../logic/rows_model.dart';
 import '../scripting/game_values.dart';
 import '../subsystems/combat/combat.dart';
+import '../subsystems/physics/character_controller2d.dart';
 import '../subsystems/two_d/flame_components.dart';
+import '../subsystems/two_d/sprite_animator.dart';
 import 'platformer_starter.dart';
 import 'quest_game.dart' show Quest;
 
@@ -85,6 +89,29 @@ RowsDoc _spikes() {
   return l.doc;
 }
 
+/// A slime: [guard] waits until the hero is near, then walks toward it;
+/// otherwise it walks back and forth. The slime art faces left.
+RowsDoc _slime({required bool guard}) {
+  final l = _Logic();
+  const player = {'kind': 'nearest', 'tag': 'player'};
+  final face = l.b('act.faceRun', {'art': 'left'});
+  if (guard) {
+    l.row(l.always(), when: [l.b('cond.near', {'target': player, 'distance': 160})], then: [l.b('act.walkToward', {'target': player}), face]);
+  } else {
+    l.row(l.always(), then: [l.b('act.patrol'), face]);
+  }
+  // Landing on it from above defeats it; touching it from the side hurts. Either way the hero bounces off.
+  l.row(l.b('event.touched', {'who': {'kind': 'tag', 'value': 'player'}}), when: [l.b('cond.above')], then: [
+    l.b('act.defeat', {'who': 'self'}),
+    l.b('act.bounce', {'who': 'other'}),
+    l.sound('hit', 0.7),
+  ], otherwise: [
+    l.b('act.damage', {'who': 'other', 'amount': 1}),
+    l.b('act.bounce', {'who': 'other'}),
+  ]);
+  return l.doc;
+}
+
 RowsDoc _hud() {
   final l = _Logic()..value('total', 0);
   l.row(l.b('event.start'), then: [
@@ -128,7 +155,14 @@ Map<String, String> platformerBlocksFiles() {
   final files = <String, String>{
     GameValues.fileName: const JsonEncoder.withIndent('  ').convert([for (final v in _gameValues) v.toJson()]),
   };
-  for (final (name, doc) in [('Hero', _hero()), ('Coin', _coin()), ('HUD', _hud()), ('Spikes', _spikes())]) {
+  for (final (name, doc) in [
+    ('Hero', _hero()),
+    ('Coin', _coin()),
+    ('HUD', _hud()),
+    ('Spikes', _spikes()),
+    ('Slime', _slime(guard: false)),
+    ('Guard Slime', _slime(guard: true)),
+  ]) {
     final file = '$name${LogicFiles.rowsExtension}';
     files[file] = doc.toJsonText();
     files[LogicFiles.scriptOf(file)] = generateRows(doc, logicName: name, gameValues: _gameValues).source;
@@ -136,8 +170,12 @@ Map<String, String> platformerBlocksFiles() {
   return files;
 }
 
+/// Every file the template uses: the starter level's, the spikes' tiles and the slimes.
+const platformerBlocksAssets = [...platformerStarterAssets, '${Quest.art}/slime.png'];
+
 /// The starter level with each object running its logic instead of its
-/// script, plus the hero's three hearts and two spikes on the floor.
+/// script, plus the hero's three hearts, two spikes on the floor and two
+/// slimes (Ember Quest's, with Logic rows instead of its script).
 EmberScene buildPlatformerBlocksScene() {
   const logicOf = {'player.ember': 'Hero.rows', 'coin.ember': 'Coin.rows', 'hud.ember': 'HUD.rows'};
   final scene = buildPlatformerStarter();
@@ -158,6 +196,19 @@ EmberScene buildPlatformerBlocksScene() {
       ..addComponent(FlameSpriteComponent(assetPath: '${Quest.art}/tiles.png', columns: 8, rows: 2, frame: Quest.spikes - 1))
       ..addComponent(FlameHitbox2DComponent(size: vm.Vector2(tile - 8, tile / 2), offset: vm.Vector2(4, tile / 2), isSolid: false, debugDraw: false))
       ..addComponent(ScriptComponent(scriptName: LogicFiles.scriptOf('Spikes.rows'))));
+  }
+  // Slime walks between the stone wall (columns 14–15) and the pit (column 19);
+  // Guard Slime waits near the end.
+  for (final (name, c) in [('Slime', 17), ('Guard Slime', 40)]) {
+    scene.addEntity(EmberEntity(name: name, tags: {'enemy'})
+      ..addComponent(Transform2DComponent(
+          position: vm.Vector2(c * tile + tile / 2, 10 * tile), size: vm.Vector2(32, 32), anchor: EmberAnchor.bottomCenter, zIndex: 3))
+      ..addComponent(FlameSpriteComponent(assetPath: '${Quest.art}/slime.png', columns: 3))
+      ..addComponent(SpriteAnimatorComponent(clips: 'walk=0-1@4; squashed=2', defaultClip: 'walk'))
+      ..addComponent(FlameHitbox2DComponent(size: vm.Vector2(26, 18), offset: vm.Vector2(3, 13), isSolid: false, debugDraw: false))
+      ..addComponent(CharacterController2DComponent(moveSpeed: 50, gravity: 1500, groundY: 1e6))
+      ..addComponent(HealthComponent(maxHealth: 1, team: 'monster', hitFlash: 'white'))
+      ..addComponent(ScriptComponent(scriptName: LogicFiles.scriptOf('$name.rows'))));
   }
   return scene;
 }

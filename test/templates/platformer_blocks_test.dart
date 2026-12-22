@@ -18,6 +18,8 @@ import 'package:ember_engine/scripting/game_values.dart';
 import 'package:ember_engine/scripting/script_library.dart';
 import 'package:ember_engine/subsystems/combat/combat.dart';
 import 'package:ember_engine/subsystems/physics/character_controller2d.dart';
+import 'package:ember_engine/subsystems/two_d/flame_components.dart';
+import 'package:ember_engine/subsystems/two_d/sprite_animator.dart';
 import 'package:ember_engine/subsystems/ui/ui_text.dart';
 import 'package:ember_engine/templates/platformer_blocks.dart';
 import 'package:ember_engine/templates/platformer_starter.dart';
@@ -82,7 +84,7 @@ void main() {
     test('built only with rows: no problems, no custom code, scripts current and compiling', () {
       final files = platformerBlocksFiles();
       final logics = files.keys.where(LogicFiles.isLogicFile).toList();
-      expect(logics, unorderedEquals(['Hero.rows', 'Coin.rows', 'HUD.rows', 'Spikes.rows']));
+      expect(logics, unorderedEquals(['Hero.rows', 'Coin.rows', 'HUD.rows', 'Spikes.rows', 'Slime.rows', 'Guard Slime.rows']));
       final values = GameValues.parse(files[GameValues.fileName]);
       expect(values.map((v) => (v.name, v.type, v.initial, v.lifetime)), [
         ('coins', GameValueType.number, 0, GameValueLifetime.resetOnRestart),
@@ -120,7 +122,8 @@ void main() {
           users.add(c.scriptName);
         }
       }
-      expect(users.toSet(), {'Hero.rows.ember', 'Coin.rows.ember', 'HUD.rows.ember', 'Spikes.rows.ember'});
+      expect(users.toSet(), {'Hero.rows.ember', 'Coin.rows.ember', 'HUD.rows.ember', 'Spikes.rows.ember', 'Slime.rows.ember', 'Guard Slime.rows.ember'});
+      expect(project.assets, contains('${Quest.art}/slime.png'));
       expect(project.activeScene.findByName('Hero')!.getComponent<ScriptComponent>()!.vars['fallLimit'], anyOf(isNull, 600));
       final doctor = await ProjectDoctor.run(
         DoctorInput.fromContent(ProjectSession.contentOf(project)),
@@ -240,6 +243,122 @@ void main() {
       expect(heroHealth().health, 3);
       expect(EmberScripts.instance.gameData['hearts'], 3);
       expect(text('HUD'), 'Coins 0 / 12   Hearts 3');
+    });
+  });
+
+  group('iteration 7: two slimes', () {
+    EmberEntity? slime(String name) => engine.activeScene.findByName(name);
+    Transform2DComponent t(EmberEntity e) => e.getComponent<Transform2DComponent>()!;
+    HealthComponent heroHealth() => hero.getComponent<HealthComponent>()!;
+
+    /// Puts the hero at [at] (bottom centre), standing still.
+    void putHero(Vector2 at) {
+      t(hero).position = at;
+      hero.getComponent<CharacterController2DComponent>()!.velocity.setZero();
+    }
+
+    test('18. no problems; the slimes have a Platformer Controller, Health and the enemy tag, and use the Quest slime art', () {
+      for (final name in ['Slime', 'Guard Slime']) {
+        final e = slime(name)!;
+        expect(e.tags, contains('enemy'), reason: name);
+        final cc = e.getComponent<CharacterController2DComponent>()!;
+        expect((cc.moveSpeed, cc.gravity, cc.groundY), (50, 1500, 1e6), reason: name);
+        final h = e.getComponent<HealthComponent>()!;
+        expect((h.maxHealth, h.team, h.hitFlash, h.destroyOnDeath), (1, 'monster', 'white', true), reason: name);
+        final sprite = e.getComponent<FlameSpriteComponent>()!;
+        expect((sprite.assetPath, sprite.columns), ('${Quest.art}/slime.png', 3), reason: name);
+        expect(e.getComponent<SpriteAnimatorComponent>()!.clips.map((c) => c.name), ['walk', 'squashed'], reason: name);
+        final box = e.getComponent<FlameHitbox2DComponent>()!;
+        expect((box.size, box.offset, box.isSolid), (Vector2(26, 18), Vector2(3, 13), false), reason: name);
+        expect(e.getComponent<ScriptComponent>()!.scriptName, '$name.rows.ember');
+      }
+      final placed = buildPlatformerBlocksScene();
+      expect(t(placed.findByName('Slime')!).position, Vector2(17 * Quest.tile + Quest.tile / 2, 10 * Quest.tile));
+      expect(t(placed.findByName('Guard Slime')!).position, Vector2(40 * Quest.tile + Quest.tile / 2, 10 * Quest.tile));
+      final files = platformerBlocksFiles();
+      final rows = (RowsDoc.parse(files['Slime.rows']!) as RowsLoaded).doc.rows;
+      expect(rows.first.actions.map((a) => a.blockId), ['act.patrol', 'act.faceRun']);
+      expect(rows.first.actions.last.args, {'art': 'left'});
+      expect(rows.last.conditions.single.blockId, 'cond.above');
+      expect(rows.last.actions.map((a) => a.blockId), ['act.defeat', 'act.bounce', 'act.sound']);
+      expect(rows.last.otherwise.map((a) => a.blockId), ['act.damage', 'act.bounce']);
+      final guard = (RowsDoc.parse(files['Guard Slime.rows']!) as RowsLoaded).doc.rows;
+      expect(guard.first.conditions.single.args, {'target': {'kind': 'nearest', 'tag': 'player'}, 'distance': 160});
+      expect(guard.first.actions.map((a) => a.blockId), ['act.walkToward', 'act.faceRun']);
+    });
+
+    test('19. Slime walks between the stone wall and the pit ledge, turning at both, within 10 s', () {
+      final s = slime('Slime')!;
+      final start = t(s).position.x;
+      var minX = start, maxX = start, turns = 0, lastDx = 0.0;
+      for (var i = 0; i < 600; i++) {
+        final x = t(s).position.x;
+        engine.step();
+        final dx = t(s).position.x - x;
+        if (dx.abs() > 0.01) {
+          if (lastDx != 0 && dx.sign != lastDx.sign) turns++;
+          lastDx = dx;
+        }
+        minX = t(s).position.x < minX ? t(s).position.x : minX;
+        maxX = t(s).position.x > maxX ? t(s).position.x : maxX;
+      }
+      expect(minX, closeTo(16 * Quest.tile + 16, 1.5), reason: 'turned at the stone wall (columns 14–15)');
+      expect(maxX, lessThan(19 * Quest.tile - 14), reason: 'turned before the pit (column 19)');
+      expect(maxX, greaterThan(19 * Quest.tile - 24), reason: 'walked to the ledge');
+      expect(turns, greaterThanOrEqualTo(2));
+      expect(t(s).position.y, 10 * Quest.tile, reason: 'still on the floor');
+      expect(s.getComponent<FlameSpriteComponent>()!.flipX, lastDx > 0, reason: 'the art faces left: flipped when walking right');
+    });
+
+    test('20. landing on Slime from above defeats it and bounces the hero up', () {
+      frames(5);
+      final s = slime('Slime')!;
+      putHero(t(s).position - Vector2(0, 40));
+      var bounced = false;
+      for (var i = 0; i < 30 && !bounced; i++) {
+        engine.step();
+        // Not holding jump, the controller cuts the bounce short (as in Ember Quest): it is up, briefly.
+        bounced = hero.getComponent<CharacterController2DComponent>()!.velocity.y < -200;
+      }
+      expect(bounced, isTrue, reason: 'bounced up');
+      frames(2);
+      expect(engine.activeScene.allEntities.where((e) => e.name == 'Slime' && e.enabled), isEmpty, reason: 'defeated');
+      expect(heroHealth().health, 3, reason: 'no heart lost');
+    });
+
+    test('20. walking into Slime from the side costs one heart and bounces the hero', () {
+      frames(5);
+      final s = slime('Slime')!;
+      putHero(t(s).position - Vector2(20, 0));
+      var bounced = false;
+      for (var i = 0; i < 10 && !bounced; i++) {
+        engine.step();
+        // Not holding jump, the controller cuts the bounce short (as in Ember Quest): it is up, briefly.
+        bounced = hero.getComponent<CharacterController2DComponent>()!.velocity.y < -200;
+      }
+      expect(bounced, isTrue);
+      expect(heroHealth().health, 2);
+      frames(2);
+      expect(EmberScripts.instance.gameData['hearts'], 2);
+      expect(slime('Slime'), isNotNull, reason: 'the slime is still there');
+    });
+
+    test('21. Guard Slime stays put until the hero is within 160 px, then walks toward the hero', () {
+      final g = slime('Guard Slime')!;
+      final home = t(g).position.clone();
+      frames(120);
+      expect(t(g).position.x, closeTo(home.x, 0.01), reason: 'the hero is far away');
+      expect(t(g).position.y, home.y);
+      putHero(home + Vector2(150, 0));
+      frames(60);
+      final moved = t(g).position.x - home.x;
+      expect(moved, greaterThan(25), reason: 'walked right, toward the hero');
+      expect(g.getComponent<FlameSpriteComponent>()!.flipX, isTrue, reason: 'the art faces left: flipped to face right');
+      putHero(home + Vector2(-400, 0)); // out of reach again
+      frames(60);
+      final stopped = t(g).position.x;
+      frames(30);
+      expect(t(g).position.x, closeTo(stopped, 0.01), reason: 'too far: it stops');
     });
   });
 }

@@ -670,9 +670,7 @@ GeneratedScript generateRows(RowsDoc doc, {required String logicName, bool trace
       ...platform ? const ['var _ctlRun = 0;', 'var _ctlJumpHeld = false;', 'var _ctlJumpPressed = false;'] : const ['var _ctlWalk = vec(0, 0);'],
       if (patrol) ...const ['var _patrolDir = -1;', 'var _patrolOn = false;'],
     ]);
-    final move = [
-      ...platform ? _platformMove : _topDownMove,
-    ];
+    final move = [...platform ? _platformMove : _topDownMove];
     // The patrol turns right after the move, where its wall and ledge are known.
     if (patrol) move.insertAll(2, _patrolTurn);
     final lines = groups.putIfAbsent('onUpdate(dt)', () => []);

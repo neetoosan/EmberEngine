@@ -274,7 +274,7 @@ class ProjectTemplate {
       case ProjectTemplateType.platformerBlocks:
         project.scenes['MainScene'] = buildPlatformerBlocksScene();
         project.scripts.addAll(platformerBlocksFiles()); // Logic rows, open in the Logic tab
-        project.assets.addAll(platformerStarterAssets);
+        project.assets.addAll(platformerBlocksAssets);
         break;
       case ProjectTemplateType.fps3d:
         _build3DFpsTemplate(project);
@@ -594,7 +594,7 @@ class TemplateCatalog {
       title: 'Platformer Blocks',
       subtitle: 'The Starter Level Made Only With Logic Rows',
       description:
-          "The 2D Platformer Adventure level built entirely with Logic rows, no code: run and jump, collect all 12 coins, mind the pit. Open the hero's Logic tab to see how it moves.",
+          "The 2D Platformer Adventure level built entirely with Logic rows, no code: run and jump, collect all 12 coins, mind the pit, the spikes and two slimes. Open the hero's Logic tab to see how it moves.",
       icon: Icons.account_tree_outlined,
       accentColor: Color(0xFF22C55E),
       defaultPipeline: RenderPipelineMode.twoD,
@@ -603,6 +603,7 @@ class TemplateCatalog {
         '"Run and jump" block drives the Platformer Controller',
         'Animations, jump sound and the pit restart as rows',
         'A coin counter made with text with values',
+        'Two slimes: one walks back and forth, one walks toward you. Jump on them',
         'On phones: joystick and Jump button',
       ],
     ),
